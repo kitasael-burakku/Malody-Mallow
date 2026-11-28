@@ -39,6 +39,7 @@ func TestMetadataContracts(t *testing.T) {
 		{"playlist import", "playlist import <file> [<name>]", "playlist import <archivo> [<nombre>]"},
 		{"get pick", "get pick <search>", "get pick <búsqueda>"},
 		{"viz", "viz [bars|continuous]", "viz [bars|continuous]"},
+		{"shimmer", "shimmer [on|off]", "shimmer [on|off]"},
 	} {
 		e, ok := Lookup(tc.name)
 		if !ok {

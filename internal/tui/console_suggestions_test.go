@@ -11,7 +11,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"maly/internal/commandmeta"
 	"maly/internal/config"
 	"maly/internal/i18n"
 	"maly/internal/ipc"
@@ -26,17 +25,32 @@ func conKey(m *Model, k tea.KeyType) tea.Cmd {
 	return cmd
 }
 
+// conChosen es lo elegido ahora mismo (nombre o línea reciente), "" = nada.
+func conChosen(m *Model) string {
+	items := m.conItems()
+	cur := m.conCursor(len(items))
+	if cur < 0 {
+		return ""
+	}
+	if items[cur].line != "" {
+		return items[cur].line
+	}
+	return items[cur].entry.Name
+}
+
+// TestUX05FindAndFill: se encuentra la acción por nombre o descripción
+// localizada y, si pide argumentos, Enter la deja escrita sin ejecutar nada.
 func TestUX05FindAndFill(t *testing.T) {
 	old := i18n.Code()
 	t.Cleanup(func() { i18n.Set(old) })
 	for _, tc := range []struct{ lang, query, want, usage string }{
-		{"es", "pl", "play ", "play [<consulta>...]"},
-		{"en", "pl", "play ", "play [<query>...]"},
 		{"es", "elimina una playlist", "playlist delete ", "playlist delete <nombre>"},
 		{"en", "delete a playlist", "playlist delete ", "playlist delete <name>"},
 		{"es", "confirmacio\u0301n", "playlist delete ", "playlist delete <nombre>"},
 		{"es", "playlist cr", "playlist create ", "playlist create <nombre>"},
 		{"en", "maly playlist cr", "maly playlist create ", "playlist create <name>"},
+		{"es", "agrega", "add ", "add <consulta|ruta>..."},
+		{"en", "vol", "vol ", "vol <0-100|+N|-N>"},
 	} {
 		t.Run(tc.lang+"/"+tc.query, func(t *testing.T) {
 			i18n.Set(tc.lang)
@@ -44,22 +58,70 @@ func TestUX05FindAndFill(t *testing.T) {
 			m.openConsole()
 			m.width, m.height = 80, 24
 			conType(m, tc.query)
-			if !strings.Contains(m.consoleView(), tc.usage) {
-				t.Fatalf("faltan sugerencia/argumentos %q: %s", tc.usage, m.consoleView())
-			}
-			if cmd := conKey(m, tea.KeyTab); cmd != nil {
-				t.Fatal("Tab ejecutó una acción")
+			view := m.consoleView()
+			if !strings.Contains(view, tc.usage) || !strings.Contains(view, i18n.Tf("con.enter_fill", tc.usage)) {
+				t.Fatalf("faltan sugerencia o aviso de Enter %q: %s", tc.usage, view)
 			}
 			if cmd := conKey(m, tea.KeyEnter); cmd != nil {
-				t.Fatal("aceptar una sugerencia ejecutó una acción")
+				t.Fatal("completar una sugerencia ejecutó una acción")
 			}
 			if got := m.conInput.Value(); got != tc.want {
 				t.Fatalf("entrada = %q, quería %q", got, tc.want)
 			}
-			if len(m.conHistory) != 0 || m.conPlConfirm != "" {
-				t.Fatal("seleccionar alteró historial o confirmación")
+			if len(m.conHistory) != 0 || m.conPlConfirm != "" || len(m.conLines) != 0 {
+				t.Fatal("completar alteró historial, confirmación o salida")
+			}
+			// Un segundo Enter sobre la plantilla no vuelve a completar: ya
+			// son argumentos, la lista se aparta.
+			if len(m.conItems()) != 0 {
+				t.Fatalf("la plantilla sigue ofreciendo sugerencias: %v", m.conItems())
 			}
 		})
+	}
+}
+
+// TestPaletteEnterEjecutaLoListo: lo que no pide argumentos se ejecuta con
+// UN Enter, también a medio escribir; «pau» ya no es «comando desconocido».
+func TestPaletteEnterEjecutaLoListo(t *testing.T) {
+	for _, tc := range []struct{ query, cmd string }{
+		{"pau", "pause"}, {"next", "next"}, {"siguiente", "next"}, {"tog", "toggle"},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			sock, reqs := capturaReq(t)
+			m := newConModel()
+			m.sock = sock
+			m.openConsole()
+			conType(m, tc.query)
+			if got := esperaReq(t, conKey(m, tea.KeyEnter), reqs); got.Cmd != tc.cmd {
+				t.Fatalf("acción = %q, quería %q", got.Cmd, tc.cmd)
+			}
+			if m.conInput.Value() != "" || len(m.conHistory) != 1 || m.conHistory[0] != tc.cmd {
+				t.Fatalf("no pasó por el camino único: entrada %q, historial %q", m.conInput.Value(), m.conHistory)
+			}
+		})
+	}
+}
+
+// TestPaletteConfirmacionDosEnter: vaciar la cola elegido de la lista pide un
+// segundo Enter; escrito entero se ejecuta a la primera, como en la CLI.
+func TestPaletteConfirmacionDosEnter(t *testing.T) {
+	sock, reqs := capturaReq(t)
+	m := newConModel()
+	m.sock = sock
+	m.openConsole()
+	conType(m, "vacía")
+	if conChosen(m) != "clear" {
+		t.Fatalf("la búsqueda eligió %q", conChosen(m))
+	}
+	if conKey(m, tea.KeyEnter) != nil || m.conInput.Value() != "clear" {
+		t.Fatalf("clear se ejecutó sin confirmar: %q", m.conInput.Value())
+	}
+	if got := esperaReq(t, conKey(m, tea.KeyEnter), reqs); got.Cmd != "clear" {
+		t.Fatal(got)
+	}
+	m.conInput.SetValue("kill")
+	if conKey(m, tea.KeyEnter) == nil {
+		t.Fatal("kill escrito entero no se ejecutó")
 	}
 }
 
@@ -68,24 +130,23 @@ func TestUX05SelectionEditingHistory(t *testing.T) {
 	m.openConsole()
 	m.keys = config.DefaultKeys()
 	conType(m, "pl")
+	if conChosen(m) != "play" {
+		t.Fatalf("al escribir no quedó elegida la primera: %q", conChosen(m))
+	}
 	conKey(m, tea.KeyTab)
-	conKey(m, tea.KeyTab)
-	if m.conChoice != "playnext" {
-		t.Fatalf("segunda sugerencia = %q", m.conChoice)
+	if conChosen(m) != "playnext" {
+		t.Fatalf("segunda sugerencia = %q", conChosen(m))
 	}
 	conKey(m, tea.KeyShiftTab)
-	if m.conChoice != "play" {
-		t.Fatalf("retroceso = %q", m.conChoice)
-	}
-	conKey(m, tea.KeyEsc)
-	if m.overlay != ovConsole || m.conInput.Value() != "pl" || m.conChoice != "" {
-		t.Fatal("Escape no devolvió a edición")
+	conKey(m, tea.KeyShiftTab)
+	if conChosen(m) != "play" {
+		t.Fatalf("la lista dio la vuelta o no retrocedió: %q", conChosen(m))
 	}
 	conKey(m, tea.KeyTab)
 	conKey(m, tea.KeyLeft)
 	conType(m, "X")
-	if m.conChoice != "" || m.conInput.Value() != "pXl" {
-		t.Fatalf("edición: %q / %q", m.conChoice, m.conInput.Value())
+	if m.conMoved() || m.conInput.Value() != "pXl" {
+		t.Fatalf("editar no reinició la selección: %v / %q", m.conMoved(), m.conInput.Value())
 	}
 	conKey(m, tea.KeyHome)
 	conType(m, "A")
@@ -94,31 +155,42 @@ func TestUX05SelectionEditingHistory(t *testing.T) {
 	if m.conInput.Value() != "ApXlZ" {
 		t.Fatal(m.conInput.Value())
 	}
+	conKey(m, tea.KeyEsc)
+	if m.overlay != ovConsole || m.conInput.Value() != "" {
+		t.Fatal("Esc con texto no lo borró sin cerrar")
+	}
 	m.conInput.SetValue("cls")
 	conKey(m, tea.KeyEnter)
 	conType(m, "borrador con 'comillas")
-	conKey(m, tea.KeyTab)
 	conKey(m, tea.KeyUp)
-	if m.conInput.Value() != "cls" || m.conChoice != "" {
-		t.Fatal("historial mezclado con sugerencias")
+	if m.conInput.Value() != "cls" {
+		t.Fatalf("↑ sin lista no recuperó el historial: %q", m.conInput.Value())
 	}
 	conKey(m, tea.KeyDown)
 	if m.conInput.Value() != "borrador con 'comillas" {
 		t.Fatal("borrador perdido")
 	}
 	conKey(m, tea.KeyEsc)
+	conKey(m, tea.KeyEsc)
 	if m.overlay != ovNone {
-		t.Fatal("Escape en edición no cerró")
+		t.Fatal("Esc con la entrada vacía no cerró")
 	}
+	// Recién abierta no hay nada elegido: Enter vacío no repite nada.
 	m.openConsole()
+	if conChosen(m) != "" || conKey(m, tea.KeyEnter) != nil {
+		t.Fatal("la paleta recién abierta tenía algo elegido")
+	}
 	conKey(m, tea.KeyShiftTab)
-	all := commandmeta.Console()
-	if m.conChoice != all[len(all)-1].Name {
-		t.Fatalf("Shift+Tab inicial no fue al final: %q", m.conChoice)
+	if conChosen(m) != "" {
+		t.Fatalf("Shift+Tab inicial eligió %q", conChosen(m))
 	}
 	conKey(m, tea.KeyTab)
-	if m.conChoice != "play" {
-		t.Fatalf("ciclo no volvió al inicio: %q", m.conChoice)
+	if conChosen(m) != "cls" {
+		t.Fatalf("lo primero del catálogo no es lo reciente: %q", conChosen(m))
+	}
+	conKey(m, tea.KeyUp)
+	if conChosen(m) != "" {
+		t.Fatalf("↑ desde la primera no soltó la selección: %q", conChosen(m))
 	}
 }
 
@@ -141,7 +213,6 @@ func TestUX05ActionAndQuotes(t *testing.T) {
 			m.sock = sock
 			m.openConsole()
 			conType(m, tc.query)
-			conKey(m, tea.KeyTab)
 			if conKey(m, tea.KeyEnter) != nil {
 				t.Fatal("rellenar envió una acción")
 			}
@@ -153,7 +224,6 @@ func TestUX05ActionAndQuotes(t *testing.T) {
 			}
 		})
 	}
-	// El camino directo no requiere Tab, incluso con coincidencias visibles.
 	sock, reqs := capturaReq(t)
 	m := newConModel()
 	m.sock = sock
@@ -188,9 +258,8 @@ func TestUX05DeleteConfirmation(t *testing.T) {
 			m.keys = config.DefaultKeys()
 			m.openConsole()
 			conType(m, "playlist de")
-			conKey(m, tea.KeyTab)
 			if conKey(m, tea.KeyEnter) != nil || m.conPlConfirm != "" {
-				t.Fatal("seleccionar inició el borrado")
+				t.Fatal("elegir inició el borrado")
 			}
 			if conKey(m, tea.KeyEnter) != nil || m.conPlConfirm != "" {
 				t.Fatal("plantilla sin nombre inició el borrado")
@@ -202,7 +271,7 @@ func TestUX05DeleteConfirmation(t *testing.T) {
 			}
 			before := m.conInput.Value()
 			conKey(m, tea.KeyTab)
-			if m.conChoice != "" || m.conInput.Value() != before {
+			if m.conSelOn || m.conInput.Value() != before {
 				t.Fatal("sugerencias activas al confirmar")
 			}
 			if response == "escape" {
@@ -254,7 +323,7 @@ func TestUX05FramesAndScroll(t *testing.T) {
 				m.conPrint(fmt.Sprintf("salida-%02d", i))
 			}
 			conType(m, "playlist")
-			for i := 0; i < len(m.conSuggestions()) && m.conChoice != "playlist import"; i++ {
+			for i := 0; i < len(m.conItems()) && conChosen(m) != "playlist import"; i++ {
 				conKey(m, tea.KeyTab)
 			}
 			for _, size := range [][2]int{{140, 42}, {100, 28}, {80, 24}, {40, 12}, {140, 42}} {
@@ -266,7 +335,7 @@ func TestUX05FramesAndScroll(t *testing.T) {
 				if lipgloss.Height(out) != m.height {
 					t.Fatalf("alto %d en %v", lipgloss.Height(out), size)
 				}
-				for _, text := range []string{"❯ playlist import", "salida-39", "esc", "tab"} {
+				for _, text := range []string{"❯ playlist import", "salida-39", "esc", "enter"} {
 					if !strings.Contains(out, text) {
 						t.Fatalf("%v perdió %q: %s", size, text, out)
 					}
@@ -300,8 +369,9 @@ func TestUX05SubcommandDispatch(t *testing.T) {
 		m := newConModel()
 		m.openConsole()
 		conType(m, name)
-		conKey(m, tea.KeyTab)
-		conKey(m, tea.KeyEnter)
+		if conKey(m, tea.KeyEnter) != nil || m.conInput.Value() != name+" " {
+			t.Errorf("%s no se completó: %q", name, m.conInput.Value())
+		}
 		if cmd := conKey(m, tea.KeyEnter); cmd != nil {
 			t.Errorf("%s sin argumentos produjo acción", name)
 		}

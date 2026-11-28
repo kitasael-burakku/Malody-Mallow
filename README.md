@@ -193,19 +193,28 @@ describen en [Uso](#uso).
   pista) y la franja del visualizador.
 - **Paleta `ctrl+p`**: consola integrada de comandos (`maly next`, `vol +5`,
   `status`, `get`, `playlist`…) con la salida dentro de la propia paleta.
-  Busca por nombre o descripción en tu idioma (por ejemplo, `pl` o
-  `elimina una playlist`). ↓ entra en las sugerencias; ↑/↓ o Tab/Shift+Tab
-  permiten elegir una acción con sus argumentos;
-  Enter la copia a la entrada **sin ejecutarla**. Escribe los argumentos y pulsa
-  Enter para ejecutar; también puedes escribir el comando completo directamente.
-  Ctrl+↑/↓ recorren el historial y recuperan el borrador; ↑ también recupera
-  historial fuera de la lista de sugerencias. Las comillas agrupan frases.
-  PgUp/PgDn desplazan la salida, Ctrl+Home/End van al inicio/final, y Home/End
-  editan la entrada. Escape quita la selección, cancela una confirmación o cierra
-  la paleta, según el estado. `playlist delete` sigue pidiendo confirmación
-  (Enter vacío cancela); cerrar la paleta la descarta. `get pick <búsqueda>`
-  abre el mismo buscador que Ctrl+G antes de descargar. Los argumentos se
-  escriben manualmente; las sugerencias son comandos y subcomandos existentes.
+  Una regla por tecla, y el pie la recuerda:
+  - **Escribe** para buscar por nombre, por descripción (también en el otro
+    idioma: `siguiente` encuentra `next`) o con letras sueltas (`plpl` →
+    `playlist play`); las letras que coinciden van subrayadas. El primer
+    resultado queda elegido.
+  - **↑/↓** (o Tab/Shift+Tab) eligen otro. **Enter** hace lo que anuncia la
+    línea bajo la lista: *ejecuta* lo que no necesita nada más (`pau` +
+    Enter pausa), *completa* lo que pide argumentos (`vol` → `vol `) y deja
+    escribirlos. `clear` y `kill` elegidos de la lista piden un segundo
+    Enter. Un comando escrito entero se ejecuta tal cual, como en la CLI.
+  - **Esc** borra lo escrito; con la entrada vacía, cierra.
+  - Con la búsqueda vacía arriba aparecen los **recientes** de la sesión, y
+    debajo el catálogo por categorías con la tecla equivalente de la TUI a la
+    derecha (sale de tus `[keys]`). Lo que ahora no tendría efecto (siguiente
+    con la cola vacía, deshacer sin nada que deshacer…) sale atenuado con su
+    motivo, y Enter lo explica en vez de ejecutarlo.
+  - **Ctrl+↑/↓** recorren el historial y recuperan el borrador; ↑/↓ también lo
+    hacen cuando no hay lista (por ejemplo, escribiendo argumentos). Las
+    comillas agrupan frases. PgUp/PgDn desplazan la salida, Ctrl+Home/End van
+    al inicio/final, y Home/End editan la entrada. `playlist delete` sigue
+    pidiendo confirmación (Enter vacío cancela); cerrar la paleta la descarta.
+    `get pick <búsqueda>` abre el mismo buscador que Ctrl+G antes de descargar.
 - **Selector `ctrl+o` / `maly select`**: el mismo lenguaje local de `/`
   sobre toda la biblioteca (`enter` reproduce, `tab` agrega a la cola y
   `ctrl+n` prepara la selección para después de la actual).
@@ -931,6 +940,25 @@ elige las barras separadas. La elección se aplica en vivo y se guarda para
 la siguiente apertura; no cambia si está encendido o apagado. `viz` sin
 argumentos sigue alternando el encendido en la sesión actual. Los configs
 existentes no necesitan añadir la clave: si falta o es inválida se usa `bars`.
+
+`[lyrics]`:
+
+| Clave | Default | Qué hace |
+|---|---|---|
+| `shimmer` | `false` | una onda luminosa recorre la línea vigente de las letras sincronizadas |
+| `shimmer_sweep` | `2.4` | segundos que tarda en cruzar la línea (0.8–10); entre pasadas descansa 0.8 s |
+| `shimmer_intensity` | `0.35` | brillo de la onda, de `0` (nada) a `1` (el color de la onda entero) |
+| `shimmer_fps` | `20` | cuadros por segundo de la onda (5–30) |
+| `shimmer_color` | automático | color de la onda (`#rrggbb`). Sin la clave usa `text`; si `text` casi no se distingue de `accent` (p. ej. accent blanco), el color vivo del tema que más contraste: `progress_low`, `progress_high` o `playing` |
+
+La onda solo corre con música sonando y las letras a la vista; en pausa, sin
+sincronía o sin color (`NO_COLOR`) la línea vigente queda en su negrita de
+siempre. No mueve el texto: solo cambia su color. Apagada, la línea conserva su
+«respiración» habitual. Los configs existentes no necesitan la sección.
+
+En la consola Ctrl+P, `shimmer` la enciende o apaga y `shimmer on|off` la fija;
+el cambio se aplica en vivo y se guarda en `[lyrics]` (si tu config no tiene la
+sección, se añade al final sin tocar el resto).
 
 `[ytdlp]`:
 

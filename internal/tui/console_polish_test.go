@@ -73,37 +73,36 @@ func TestConsoleArrowsAndExplicitHistory(t *testing.T) {
 	m.conHistIdx = 1
 	conType(m, "pl")
 	conKey(m, tea.KeyDown)
-	if m.conChoice != "play" || m.conInput.Value() != "pl" {
-		t.Fatal("↓ no entró en las sugerencias", m.conChoice, m.conInput.Value())
-	}
-	conKey(m, tea.KeyDown)
-	if m.conChoice != "playnext" {
-		t.Fatal("↓ no avanzó", m.conChoice)
+	if conChosen(m) != "playnext" || m.conInput.Value() != "pl" {
+		t.Fatal("↓ no avanzó en la lista", conChosen(m), m.conInput.Value())
 	}
 	conKey(m, tea.KeyUp)
-	if m.conChoice != "play" {
-		t.Fatal("↑ recuperó historial en vez de navegar", m.conChoice)
+	conKey(m, tea.KeyUp)
+	if conChosen(m) != "play" || m.conInput.Value() != "pl" {
+		t.Fatal("↑ con lista salió de ella", conChosen(m), m.conInput.Value())
 	}
-	// Consultar el historial es explícito mientras se navegan sugerencias.
+	// El historial es explícito mientras hay lista.
 	conKey(m, tea.KeyCtrlUp)
-	if m.conInput.Value() != "vol 23" || m.conChoice != "" {
+	if m.conInput.Value() != "vol 23" {
 		t.Fatal("Ctrl+↑ no recuperó historial")
 	}
 	conKey(m, tea.KeyCtrlDown)
 	if m.conInput.Value() != "pl" {
 		t.Fatal("se perdió el borrador")
 	}
+	// Ya recorriendo el historial, ↑/↓ lo siguen recorriendo aunque la
+	// línea recuperada tenga sugerencias.
+	m.conHistory = []string{"cls", "vol 23"}
+	m.conHistIdx = 2
+	conKey(m, tea.KeyCtrlUp)
 	conKey(m, tea.KeyUp)
-	if m.conInput.Value() != "vol 23" {
-		t.Fatal("↑ fuera de la lista dejó de recuperar historial")
+	if m.conInput.Value() != "cls" {
+		t.Fatal("↑ dentro del historial movió la lista", m.conInput.Value())
 	}
 	conKey(m, tea.KeyDown)
-	if m.conInput.Value() != "pl" || m.conChoice != "" {
-		t.Fatal("↓ en historial no devolvió el borrador")
-	}
 	conKey(m, tea.KeyDown)
-	if cmd := conKey(m, tea.KeyEnter); cmd != nil || m.conInput.Value() != "play " {
-		t.Fatal("elegir ejecutó una acción")
+	if m.conInput.Value() != "pl" {
+		t.Fatal("↓ en historial no devolvió el borrador", m.conInput.Value())
 	}
 }
 
@@ -120,7 +119,6 @@ func TestConsoleEmptySearchAndFullPreview(t *testing.T) {
 			t.Fatal("búsqueda vacía silenciosa", view)
 		}
 		m.conInput.SetValue("playlist")
-		conKey(m, tea.KeyDown)
 		view = ansi.Strip(m.consoleView())
 		e, _ := commandmeta.Lookup("playlist")
 		// La descripción larga debe verse completa en la vista previa, no solo su prefijo.
@@ -129,7 +127,6 @@ func TestConsoleEmptySearchAndFullPreview(t *testing.T) {
 			t.Fatal("vista previa recortada", view)
 		}
 		m.conInput.SetValue("vol +5")
-		m.conChoice = ""
 		if strings.Contains(m.consoleView(), i18n.Tf("con.count", 0)) {
 			t.Fatal("argumentos confundidos con búsqueda sin resultados")
 		}

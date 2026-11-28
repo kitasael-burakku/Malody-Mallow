@@ -111,12 +111,13 @@ func TestConsoleVizStyleSugerencias(t *testing.T) {
 	m := newConModel()
 	m.openConsole()
 	m.conInput.SetValue("viz ")
-	entries := m.conSuggestions()
-	if len(entries) != 3 || entries[0].Name != "viz" || entries[1].Name != "viz bars" || entries[2].Name != "viz continuous" {
-		t.Fatalf("elecciones no descubribles: %v", entries)
+	items := m.conItems()
+	if len(items) != 3 || items[0].entry.Name != "viz" || items[1].entry.Name != "viz bars" || items[2].entry.Name != "viz continuous" {
+		t.Fatalf("elecciones no descubribles: %v", items)
 	}
-	m.conChoice = "viz continuous"
-	if !m.conAcceptSuggestion() || m.conInput.Value() != "viz continuous" {
-		t.Fatal("Tab no completa la elección")
+	m.conMove(1)
+	m.conMove(1)
+	if act, text, _ := m.conAction(); act != conActRun || text != "viz continuous" {
+		t.Fatalf("Enter no ejecutaría la elección: %v %q", act, text)
 	}
 }

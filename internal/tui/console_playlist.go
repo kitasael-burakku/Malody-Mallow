@@ -241,5 +241,6 @@ func (m *Model) openSaveQueue() tea.Cmd {
 	cmd := m.openConsole()
 	m.conInput.SetValue("playlist save ")
 	m.conInput.CursorEnd()
+	m.conPreset = m.conInput.Value()
 	return cmd
 }

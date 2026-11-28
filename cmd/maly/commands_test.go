@@ -147,7 +147,7 @@ func TestUX05CommandMetadataAndCompletion(t *testing.T) {
 			t.Errorf("falta metadata para %s", c.name)
 		}
 	}
-	local := map[string]bool{"cls": true, "viz": true, "quit": true, "exit": true, "rescan": true}
+	local := map[string]bool{"cls": true, "viz": true, "shimmer": true, "quit": true, "exit": true, "rescan": true}
 	for _, e := range commandmeta.Console() {
 		name, _, _ := strings.Cut(e.Name, " ")
 		if c, ok := lookup(name); !local[name] && (!ok || c.run == nil) {

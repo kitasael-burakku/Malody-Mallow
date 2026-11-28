@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -137,6 +139,49 @@ func ValidVisualizerStyle(style string) bool {
 	return style == VisualizerBars || style == VisualizerContinuous
 }
 
+// Lyrics configura el brillo opcional de la línea vigente de las letras
+// sincronizadas: una onda que la recorre de izquierda a derecha. Nace
+// APAGADO (zero-value de Shimmer) porque es el único reloj de la TUI que
+// corre mientras suena música sin que el usuario lo haya pedido; con él
+// apagado la línea conserva la «respiración» de siempre, que no abre reloj.
+type Lyrics struct {
+	Shimmer          bool    `toml:"shimmer"`
+	ShimmerSweep     float64 `toml:"shimmer_sweep"`     // segundos por pasada
+	ShimmerIntensity float64 `toml:"shimmer_intensity"` // 0..1: hacia el color del texto
+	ShimmerFPS       int     `toml:"shimmer_fps"`       // cuadros por segundo de la onda
+	// ShimmerColor es el color hacia el que brilla la onda; "" = automático
+	// (el texto del tema, o el color del tema que más contraste con el
+	// accent si el texto casi no se distingue de él). Opcional a propósito,
+	// por eso NO va en hexFields: clampHex le impondría un default.
+	ShimmerColor string `toml:"shimmer_color"`
+}
+
+// Rangos de [lyrics]: fuera de ellos el valor se acota. Una pasada de menos
+// de 0,8 s ya parpadea y más de 30 cuadros no se distinguen en un terminal.
+const (
+	ShimmerSweepMin, ShimmerSweepMax = 0.8, 10.0
+	ShimmerFPSMin, ShimmerFPSMax     = 5, 30
+)
+
+// sanitize acota [lyrics] a sus rangos. Un no finito (TOML admite nan e
+// inf) vuelve al default: NaN sobrevive a toda comparación, así que un
+// clamp por sí solo lo dejaría pasar (el mismo agujero de A-16).
+func (l *Lyrics) sanitize(def Lyrics) {
+	finite := func(f float64) bool { return !math.IsNaN(f) && !math.IsInf(f, 0) }
+	if !finite(l.ShimmerSweep) {
+		l.ShimmerSweep = def.ShimmerSweep
+	}
+	if !finite(l.ShimmerIntensity) {
+		l.ShimmerIntensity = def.ShimmerIntensity
+	}
+	l.ShimmerSweep = min(max(l.ShimmerSweep, ShimmerSweepMin), ShimmerSweepMax)
+	l.ShimmerIntensity = min(max(l.ShimmerIntensity, 0), 1)
+	l.ShimmerFPS = min(max(l.ShimmerFPS, ShimmerFPSMin), ShimmerFPSMax)
+	if l.ShimmerColor != "" && !ValidHex(l.ShimmerColor) {
+		l.ShimmerColor = "" // basura = automático, como un color inválido del tema
+	}
+}
+
 // Ytdlp configura el passthrough hacia yt-dlp de `maly get`. maly no valida
 // estos valores: yt-dlp es quien los entiende, y si algo está mal el error
 // es suyo y sale tal cual al terminal (filosofía "cero parsing" de get).
@@ -157,6 +202,7 @@ type Config struct {
 	ScanDurations bool              `toml:"scan_durations"`
 	Theme         Theme             `toml:"theme"`
 	Visualizer    Visualizer        `toml:"visualizer"`
+	Lyrics        Lyrics            `toml:"lyrics"`
 	Ytdlp         Ytdlp             `toml:"ytdlp"`
 	Keys          map[string]string `toml:"keys"`
 }
@@ -260,7 +306,10 @@ func Default() Config {
 			BarsGravity: 0.92,
 			Backend:     "auto",
 		},
-		Keys: DefaultKeys(),
+		// Parámetros de la onda aunque nazca apagada: quien la active con
+		// solo `shimmer = true` recibe unos valores ya probados.
+		Lyrics: Lyrics{ShimmerSweep: 2.4, ShimmerIntensity: 0.35, ShimmerFPS: 20},
+		Keys:   DefaultKeys(),
 	}
 	// Los derivados quedan resueltos también acá: Default() lo usan varios
 	// llamadores sin pasar por Load (tests, `maly logo`, el demonio) y ninguno
@@ -307,6 +356,16 @@ bars_gravity = 0.92
 # capturador de audio: auto (default) | pipewire | pulse — forzar uno si
 # tenés ambos instalados y el automático (pw-record, luego parec) elige peor
 backend = "auto"
+
+[lyrics]
+# Onda luminosa que recorre la línea vigente de las letras sincronizadas.
+# Apagada por defecto; solo corre con música sonando y las letras a la vista.
+# En la paleta (ctrl+p): "shimmer" la alterna, "shimmer on|off" la fija.
+shimmer = false
+shimmer_sweep = 2.4        # segundos por pasada (0.8-10); pausa fija de 0.8 s
+shimmer_intensity = 0.35   # 0 = sin brillo, 1 = el color de la onda entero
+shimmer_fps = 20           # cuadros por segundo de la onda (5-30)
+# shimmer_color = "#89b4fa"  # color de la onda; sin la clave, automático
 
 [ytdlp]
 # Navegador del que leer cookies para descargas que requieren cuenta
@@ -642,9 +701,15 @@ func Load() (cfg Config, retErr error) {
 	if _, err := toml.Decode(string(data), &cfg); err != nil {
 		return cfg, fmt.Errorf("%s: %w", i18n.Tf("cfg.invalid", path), err)
 	}
-	if cfg.Visualizer.BarsGravity <= 0 || cfg.Visualizer.BarsGravity >= 1 {
-		cfg.Visualizer.BarsGravity = 0.92
+	// Escrito en positivo a propósito: con `g <= 0 || g >= 1` un
+	// `bars_gravity = nan` (TOML lo admite) pasaba, porque NaN da false en
+	// las dos comparaciones. Cada barra que caía quedaba en NaN para siempre
+	// y la suma llegaba como energía a la onda del banner, que indexaba su
+	// gradiente con int(NaN) y tumbaba la TUI (reproducido el 2026-11-28).
+	if g := cfg.Visualizer.BarsGravity; !(g > 0 && g < 1) {
+		cfg.Visualizer.BarsGravity = def.Visualizer.BarsGravity
 	}
+	cfg.Lyrics.sanitize(def.Lyrics)
 	if !ValidVisualizerStyle(cfg.Visualizer.Style) {
 		cfg.Visualizer.Style = def.Visualizer.Style
 	}
@@ -825,6 +890,12 @@ func SaveControls(name string) error { return saveTopLevel("controls", name) }
 // SaveVisualizerStyle persiste solo la elección visual, sin reescribir el tema.
 func SaveVisualizerStyle(style string) error {
 	return saveKey("visualizer", "style", fmt.Sprintf("%q", style))
+}
+
+// SaveLyricsShimmer persiste solo el encendido de la onda de las letras.
+// Un config sin [lyrics] (los anteriores a ella) recibe la sección al final.
+func SaveLyricsShimmer(on bool) error {
+	return saveKey("lyrics", "shimmer", strconv.FormatBool(on))
 }
 
 // saveTopLevel edita (o inserta arriba) una clave string del bloque top-level

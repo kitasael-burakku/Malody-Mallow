@@ -1,6 +1,9 @@
 package tui
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
 // TestNewLogoArt fija el contrato del arte configurable: sin arte se cae al
 // MALODY de fábrica (6 líneas), con arte propio las dimensiones lo siguen, y
@@ -24,6 +27,31 @@ func TestNewLogoArt(t *testing.T) {
 	for i, row := range l.cells {
 		if len(row) != l.width {
 			t.Errorf("fila %d sin padding: %d runas, quería %d", i, len(row), l.width)
+		}
+	}
+}
+
+// TestLogoEnergiaNoFinita: una energía NaN (la suma de barras envenenadas)
+// acumulaba NaN en energy y phase, y rampIdx indexaba el gradiente con
+// int(NaN) = mínimo de int64: pánico al dibujar la barra de título.
+func TestLogoEnergiaNoFinita(t *testing.T) {
+	for _, e := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		l := newLogo([]string{"#ffffff", "#2c3541"}, nil)
+		l.tick(0.5)
+		l.tick(e)
+		if math.IsNaN(l.energy) || math.IsNaN(l.phase) || math.IsInf(l.phase, 0) {
+			t.Fatalf("energía %v envenenó la onda: energy=%v phase=%v", e, l.energy, l.phase)
+		}
+		l.titleLine(40) // no debe entrar en pánico
+	}
+	// Barrera del índice, aunque la fase llegue rota por otro camino.
+	l := newLogo([]string{"#ffffff", "#2c3541"}, nil)
+	for _, p := range []float64{math.NaN(), math.Inf(1)} {
+		l.phase, l.energy = p, p
+		for c, i := range l.rampIdx(40) {
+			if i < 0 || i >= logoSteps {
+				t.Fatalf("fase %v: índice %d fuera de rango en la columna %d", p, i, c)
+			}
 		}
 	}
 }

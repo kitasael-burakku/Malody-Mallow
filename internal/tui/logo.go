@@ -93,6 +93,12 @@ func logoRamp(stops []string) []lipgloss.Style {
 
 // tick avanza la fase de la onda; energy (0..1) la acelera.
 func (l *logoModel) tick(energy float64) {
+	// Una energía no finita envenenaría energy y phase para siempre (se
+	// acumulan): se toma como silencio. Barrera de último recurso; la causa
+	// conocida (bars_gravity = nan) ya la corta config.Load.
+	if math.IsNaN(energy) || math.IsInf(energy, 0) {
+		energy = 0
+	}
 	l.energy += (energy - l.energy) * 0.2
 	l.phase += 0.10 * (1 + 6*l.energy)
 }
@@ -106,10 +112,9 @@ func (l *logoModel) rampIdx(cols int) []int {
 	idx := make([]int, cols)
 	for c := range idx {
 		v := 0.5 + 0.5*math.Sin(float64(c)*logoFreq-l.phase)
-		i := int(v * span * float64(logoSteps-1))
-		if i >= logoSteps {
-			i = logoSteps - 1
-		}
+		// int(NaN) es el mínimo de int64 en amd64: el índice se acota por
+		// los DOS lados, no solo por arriba.
+		i := min(max(int(v*span*float64(logoSteps-1)), 0), logoSteps-1)
 		idx[c] = i
 	}
 	return idx

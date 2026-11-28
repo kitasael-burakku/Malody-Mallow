@@ -190,19 +190,28 @@ details have changed. Current controls are described under [Usage](#usage).
   visualizer strip.
 - **`ctrl+p` palette**: an integrated command console (`maly next`,
   `vol +5`, `status`, `get`, `playlist`…) with output inside the palette
-  itself. Search by name or description in your language (for example, `pl`
-  or `delete a playlist`). ↓ enters the suggestions; ↑/↓ or Tab/Shift+Tab
-  select an action showing its arguments;
-  Enter copies it into the input **without running it**. Type the arguments and
-  press Enter to run; entering a complete command directly still works.
-  Ctrl+↑/↓ navigate history and restore the draft; ↑ also recalls history
-  outside the suggestion list. Quotes group phrases.
-  PgUp/PgDn scroll output, Ctrl+Home/End jump to its start/end, and Home/End edit
-  the input. Escape clears the selection, cancels a confirmation, or closes the
-  palette, depending on the state. `playlist delete` still asks for confirmation
-  (empty Enter cancels); closing the palette discards it. `get pick <search>`
-  opens the same search screen as Ctrl+G before downloading. Arguments are
-  entered manually; suggestions cover existing commands and subcommands.
+  itself. One rule per key, and the footer reminds you:
+  - **Type** to search by name, by description (in the other language too:
+    `siguiente` finds `next`) or by scattered letters (`plpl` →
+    `playlist play`); matching letters are underlined. The first result is
+    selected.
+  - **↑/↓** (or Tab/Shift+Tab) pick another. **Enter** does what the line
+    under the list announces: it *runs* what needs nothing else (`pau` +
+    Enter pauses) and *fills in* what needs arguments (`vol` → `vol `) so you
+    can type them. `clear` and `kill` picked from the list ask for a second
+    Enter. A command typed in full runs as typed, as in the CLI.
+  - **Esc** clears what you typed; with an empty input, it closes.
+  - With an empty search, the session's **recent** commands come first, then
+    the catalog by category with the equivalent TUI key on the right (taken
+    from your `[keys]`). What would have no effect right now (next with an
+    empty queue, undo with nothing to undo…) is dimmed with its reason, and
+    Enter explains it instead of running it.
+  - **Ctrl+↑/↓** navigate history and restore the draft; ↑/↓ do too when there
+    is no list (for example, while typing arguments). Quotes group phrases.
+    PgUp/PgDn scroll output, Ctrl+Home/End jump to its start/end, and Home/End
+    edit the input. `playlist delete` still asks for confirmation (empty Enter
+    cancels); closing the palette discards it. `get pick <search>` opens the
+    same search screen as Ctrl+G before downloading.
 - **`ctrl+o` picker / `maly select`**: the same local query language as `/`
   across the whole library (`enter` plays, `tab` adds to the queue, and
   `ctrl+n` schedules the selection after the current track).
@@ -925,6 +934,25 @@ In the Ctrl+P console, `viz continuous` restores the previous strip and
 the next launch; it does not change whether the visualizer is on or off.
 `viz` without arguments still toggles it for the current session. Existing
 configs need no new entry: a missing or invalid style falls back to `bars`.
+
+`[lyrics]`:
+
+| Key | Default | Does |
+|---|---|---|
+| `shimmer` | `false` | a soft light wave sweeps across the current line of synced lyrics |
+| `shimmer_sweep` | `2.4` | seconds to cross the line (0.8–10); it rests 0.8 s between sweeps |
+| `shimmer_intensity` | `0.35` | wave brightness, from `0` (none) to `1` (the full wave color) |
+| `shimmer_fps` | `20` | wave frames per second (5–30) |
+| `shimmer_color` | automatic | wave color (`#rrggbb`). Without the key it uses `text`; if `text` is barely distinguishable from `accent` (e.g. a white accent), the most contrasting vivid theme color: `progress_low`, `progress_high` or `playing` |
+
+The wave only runs while music plays and the lyrics are on screen; paused,
+unsynced or without color (`NO_COLOR`) the current line keeps its usual bold.
+It never moves the text, only its color. When off, the line keeps its usual
+"breathing". Existing configs need no new section.
+
+In the Ctrl+P console, `shimmer` toggles it and `shimmer on|off` sets it; the
+change applies live and is saved under `[lyrics]` (a config without the
+section gets it appended, leaving the rest untouched).
 
 `[ytdlp]`:
 

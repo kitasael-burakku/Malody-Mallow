@@ -80,30 +80,152 @@ func (m *Model) conUsage(e commandmeta.Entry, w int) string {
 	return padTo(name.Render(u), w)
 }
 
-// conEntryRow es una fila de sugerencia: siempre UNA línea de innerW celdas,
-// para que la ventana que sigue a la selección cuente filas sin sorpresas.
-// El uso manda sobre la descripción: es lo que hay que teclear. Uno más ancho
-// que su columna se escribe entero y la descripción de ESA fila se corre o,
-// si ya no le queda sitio, se omite (la elegida la repite el pie compacto).
-func (m *Model) conEntryRow(e commandmeta.Entry, innerW, usageW int, wide, chosen bool) string {
-	usageW = min(max(usageW, lipgloss.Width(e.Usage())), innerW-conMarkW)
-	descW := innerW - conMarkW - usageW - 2
-	desc := ""
-	if wide && descW >= conMinDescW/2 {
-		desc = conFit(i18n.T(e.DescKey), descW)
+// conKeysLabel es la tecla de la TUI que hace lo mismo que la entrada, leída
+// del mapa EFECTIVO (preset y [keys] del usuario ya aplicados): «n», o «-/+»
+// para un par. "" si no tiene o el usuario la desasignó.
+func (m *Model) conKeysLabel(e commandmeta.Entry) string {
+	var ks []string
+	for _, action := range e.Keys {
+		if k := m.keys[action]; k != "" {
+			ks = append(ks, keyLabel(k))
+		}
+	}
+	return strings.Join(ks, "/")
+}
+
+// conKeyColumn mide la columna de teclas sobre el catálogo entero, por el
+// mismo motivo que conColumns: que no salte mientras se escribe.
+func (m *Model) conKeyColumn() int {
+	w := 0
+	for _, e := range commandmeta.Console() {
+		w = max(w, lipgloss.Width(m.conKeysLabel(e)))
+	}
+	return w
+}
+
+// conRowLayout reparte una fila. El uso manda (es lo que hay que teclear):
+// uno más ancho que su columna se escribe entero y le quita sitio a la
+// descripción; la tecla va alineada a la derecha y es lo PRIMERO que se
+// omite si no hay sitio; la descripción se omite (descW 0) por debajo de la
+// mitad de conMinDescW, y entonces la repite la cola bajo la lista.
+func (m *Model) conRowLayout(it conItem, innerW, usageW, keyW int, wide bool) (uW, descW int, keys string) {
+	uW = min(max(usageW, lipgloss.Width(it.usage())), innerW-conMarkW)
+	descW = innerW - conMarkW - uW - 2
+	if it.line == "" {
+		keys = m.conKeysLabel(it.entry)
+	}
+	if keys != "" && wide && descW-keyW-2 >= conMinDescW/2 {
+		descW -= keyW + 2
+	} else {
+		keys = ""
+	}
+	if !wide || descW < conMinDescW/2 {
+		descW = 0
+	}
+	return uW, descW, keys
+}
+
+// Tramos de una fila: se pintan agrupando runas consecutivas del mismo tipo.
+const (
+	conSpanPlain = iota
+	conSpanName
+	conSpanHit
+	conSpanRest
+	conSpanDesc
+	conSpanKey
+)
+
+// conItemRow es una fila de la lista: siempre UNA línea, para que la ventana
+// que sigue a la selección cuente filas sin sorpresas. Las letras que
+// coincidieron con la búsqueda van subrayadas, que también se ve con
+// NO_COLOR; la elegida es la banda con ❯ y conserva el subrayado dentro de
+// ella porque cada tramo se pinta con el estilo de la banda. Una fila no
+// disponible se atenúa entera y lleva su motivo en lugar de la descripción.
+func (m *Model) conItemRow(it conItem, innerW, usageW, keyW int, wide, chosen bool) string {
+	uW, descW, keys := m.conRowLayout(it, innerW, usageW, keyW, wide)
+	u := conFit(it.usage(), uW)
+	nameLen := 0
+	if name := it.entry.Name; name != "" && strings.HasPrefix(u, name) {
+		nameLen = len([]rune(name))
+	} else if it.line == "" {
+		nameLen = len([]rune(u)) // nombre recortado: todo es nombre
+	}
+	hit := map[int]bool{}
+	for _, h := range it.hits {
+		hit[h] = true
+	}
+	styles := map[int]lipgloss.Style{
+		conSpanPlain: lipgloss.NewStyle(),
+		conSpanName:  m.st.accent.Bold(true),
+		conSpanRest:  m.st.dim,
+		conSpanDesc:  m.st.text,
+		conSpanKey:   m.st.dim,
+	}
+	if it.reason != "" {
+		styles[conSpanName], styles[conSpanDesc] = m.st.dim, m.st.dim
 	}
 	if chosen {
-		text := conMark + padTo(conFit(e.Usage(), usageW), usageW)
-		if desc != "" {
-			text += "  " + desc
+		for k := range styles {
+			styles[k] = m.st.selected
 		}
-		return m.st.selected.Render(padTo(text, innerW))
 	}
-	row := "  " + m.conUsage(e, usageW)
-	if desc != "" {
-		row += "  " + m.st.text.Render(desc)
+	styles[conSpanHit] = styles[conSpanName].Underline(true)
+
+	type span struct {
+		kind int
+		text string
 	}
-	return row
+	var spans []span
+	push := func(kind int, text string) {
+		if text == "" {
+			return
+		}
+		if chosen && kind != conSpanHit {
+			kind = conSpanPlain // en la banda todo es un estilo: un solo tramo
+		}
+		if n := len(spans); n > 0 && spans[n-1].kind == kind {
+			spans[n-1].text += text
+			return
+		}
+		spans = append(spans, span{kind, text})
+	}
+	if chosen {
+		push(conSpanPlain, conMark)
+	} else {
+		push(conSpanPlain, "  ")
+	}
+	for i, r := range []rune(u) {
+		switch {
+		case i < nameLen && hit[i]:
+			push(conSpanHit, string(r))
+		case i < nameLen:
+			push(conSpanName, string(r))
+		default:
+			push(conSpanRest, string(r))
+		}
+	}
+	width := conMarkW + lipgloss.Width(u)
+	push(conSpanPlain, strings.Repeat(" ", max(0, conMarkW+uW-width)))
+	width = max(width, conMarkW+uW)
+	if descW > 0 {
+		if desc := m.conItemDesc(it); desc != "" {
+			desc = conFit(desc, descW)
+			push(conSpanPlain, "  ")
+			push(conSpanDesc, desc)
+			width += 2 + lipgloss.Width(desc)
+		}
+	}
+	if keys != "" {
+		push(conSpanPlain, strings.Repeat(" ", max(2, innerW-width-lipgloss.Width(keys))))
+		push(conSpanKey, keys)
+	} else if chosen {
+		push(conSpanPlain, strings.Repeat(" ", max(0, innerW-width)))
+	}
+	var b strings.Builder
+	for _, sp := range spans {
+		b.WriteString(styles[sp.kind].Render(sp.text))
+	}
+	return b.String()
 }
 
 // conEntryBlock es la entrada completa para la ayuda: la descripción se
@@ -138,6 +260,19 @@ func (m *Model) conHeading(groupKey string, w int) string {
 	title := conFit(i18n.T(groupKey), max(1, w-4))
 	rest := max(0, w-3-lipgloss.Width(title))
 	return m.st.border.Render("─ ") + m.st.titleFocus.Render(title) + " " + m.st.border.Render(strings.Repeat("─", rest))
+}
+
+// conHeadingRight es conHeading con una etiqueta al final («↑ 4 más»): la
+// usa la ventana desplazada para que la categoría de la primera fila visible
+// no se pierda por arriba sin gastar otra fila.
+func (m *Model) conHeadingRight(groupKey, right string, w int) string {
+	title := i18n.T(groupKey)
+	rest := w - 3 - lipgloss.Width(title) - 1 - lipgloss.Width(right)
+	if rest < 1 {
+		return m.conHeading(groupKey, w)
+	}
+	return m.st.border.Render("─ ") + m.st.titleFocus.Render(title) + " " +
+		m.st.border.Render(strings.Repeat("─", rest)) + " " + m.st.dim.Render(right)
 }
 
 // conHintLines empaqueta el pie por acciones completas: ninguna se parte

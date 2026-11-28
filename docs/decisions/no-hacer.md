@@ -146,6 +146,10 @@ entrada: un resultado real trae el separador dentro del propio título.
   desplaza es peor que leerlo en dos filas, y contradice la autocancelación de
   animaciones de la 1.7.2. Ensanchar la columna tampoco (a 40 celdas seguiría
   cortando el 23 % de las líneas reales del dueño, robándoselo a la cola).
+  El brillo opcional de la línea vigente (`[lyrics] shimmer`, 2026-11-28) NO
+  reabre esta decisión: el texto no se mueve ni se recorta, solo cambia de
+  color; nace apagado y su reloj se autocancela con la misma regla que la
+  onda del banner.
 - **El «carrusel» de letras se implementó, se probó en vivo y se revirtió** sin
   llegar a commitear: el dueño prefirió el enfoque simple.
   → `docs/history/roadmap-1.12-1.13.md` (1.13.1)

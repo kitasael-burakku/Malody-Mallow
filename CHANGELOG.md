@@ -7,6 +7,24 @@ completo detrás de cada decisión (qué se midió, qué se descartó y por qué
 vive en `CLAUDE.md`, pensado para quien vaya a tocar el código, no para
 quien solo quiere saber qué cambió.
 
+## v1.23.15 — 2026-11-28
+
+La paleta Ctrl+P es más fácil de manejar: al escribir queda elegido el primer
+resultado y Enter hace lo que anuncia la línea bajo la lista. Ejecuta lo que
+está listo (`pau` + Enter pausa) y completa lo que pide argumentos. Vaciar la
+cola o apagar el servicio elegidos de la lista piden un segundo Enter. ↑/↓
+eligen, Esc borra lo escrito y después cierra, y Ctrl+↑/↓ recorren el
+historial. Con la búsqueda vacía aparecen arriba los comandos recientes.
+La búsqueda admite letras sueltas (`plpl`) y la descripción en el otro idioma,
+y subraya las coincidencias. Cada comando muestra su tecla equivalente de la
+TUI, y lo que ahora no tendría efecto se ve atenuado con su motivo. Nueva
+sección opcional `[lyrics]`: `shimmer = true` hace que una onda luminosa
+recorra la línea vigente de las letras sincronizadas, sin mover el texto. Solo
+corre con música sonando y las letras a la vista; `shimmer` en Ctrl+P la
+alterna y guarda la preferencia. Corrige además un cierre de la TUI: un
+`bars_gravity = nan` en `[visualizer]` pasaba la validación y, con el banner en
+`titlebar`, tumbaba la interfaz segundos después de empezar la música.
+
 ## v1.22.15 — 2026-11-08
 
 `maly get` evita los errores de nombre de archivo demasiado largo al descargar

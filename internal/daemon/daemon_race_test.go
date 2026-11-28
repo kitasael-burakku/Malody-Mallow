@@ -96,9 +96,21 @@ func raceSetup(t *testing.T, secs [3]int) (*Daemon, string, string, string) {
 }
 
 // checkSync exige el invariante: q.Current() == lo que mpv reproduce.
+//
+// Espera a que mpv tenga archivo antes de comparar: mientras procesa un
+// loadfile replace, `path` no existe durante ~0,1 ms y CurrentPath da "". Un
+// `jump 0` recarga la MISMA ruta, así que waitPath(a) y waitPlaylist(2) pasan
+// con el estado de ANTES de la recarga y la lectura única caía a veces justo
+// en ese hueco (medido: 12 de 25 sondas lo vieron; el test fallaba 1 de cada
+// ~8 corridas). No tapa una desincronía real: esa es persistente (la cola
+// dice b y mpv sigue con a), no un instante sin archivo.
 func checkSync(t *testing.T, d *Daemon, what string) {
 	t.Helper()
 	real := d.pl.CurrentPath()
+	for deadline := time.Now().Add(5 * time.Second); real == "" && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+		real = d.pl.CurrentPath()
+	}
 	cur, ok := d.q.Current()
 	if !ok {
 		t.Fatalf("%s: la cola no tiene pista actual, pero mpv reproduce %q", what, real)

@@ -282,7 +282,27 @@ con el viz apagado (`armVizTick`) y con las barras decaídas respira a
 audio del sistema, no solo el de maly, y debe reaccionar si otra app
 suena. Los rearmes viven en `applyStatus` (al instante) con red de
 seguridad en el `case tickMsg`; ambos guardados por
-`vizTicking`/`logoTicking` para no duplicar relojes. El comando `logo` de la consola aplica
+`vizTicking`/`logoTicking` para no duplicar relojes. El tercero es la onda
+OPCIONAL de la línea vigente de las letras (`lyrics_shimmer.go`, `[lyrics]
+shimmer`, apagada por defecto): mismo patrón con `shimmerTicking`, vive solo
+mientras `shimmerRunning` (activada, sonando, letras sincronizadas en pantalla
+—capa ctrl+t o panel de la tercera columna—, con línea vigente y con color) y
+en la pausa de 800 ms entre pasadas agenda UN tick al inicio de la siguiente,
+no cuadros vacíos. La fase sale del reloj de pared (`shimmerNow`, variable
+solo para los tests), nunca de la posición: la sincronía LRC no la conoce.
+Recorre grafemas con `uniseg` y solo cambia colores; el texto pintado es
+idéntico y `center()` alinea igual. La rampa de 17 estilos (accent →
+`shimmerTarget` según la intensidad) se cachea por tema y color. El destino es
+`shimmer_color` si existe; si no, Text, salvo que Text quede a menos de 60 de
+distancia RGB del accent: entonces el color VIVO del tema más lejano
+(progress_low/high, playing) y Dim solo en un tema monocromo. Con accent
+#ffffff y text #e2e8fd (tema real del dueño) la onda hacia Text era
+invisible: pico #f5f7fe sobre #ffffff. Con la onda activa la «respiración»
+de `activeLyricStyle` se apaga; sin ella, la respiración sigue viajando gratis
+en los pushes de estado, sin reloj propio. El comando de consola `shimmer
+[on|off]` (solo consola, como `viz`: actúa sobre la TUI en marcha) lo aplica en
+vivo y lo persiste con `config.SaveLyricsShimmer` → `saveKey`; si guardar falla
+no se aplica. El comando `logo` de la consola aplica
 el gradiente del banner en vivo y lo persiste (`SaveThemeLogo` → `saveKey`,
 que edita claves dentro de secciones TOML sin tocar el resto). El **arte
 ASCII** del banner se reemplaza con `logo.txt` junto al config
@@ -292,41 +312,68 @@ líneas de `saveKey` y el escapado del `\` de figlet. La altura del panel
 es dinámica (`panelH`/`minRows` del `logoModel`; el arte se recorta a
 `maxLogoArt` líneas en config).
 
-## Paleta con sugerencias (UX-05)
+## Paleta con sugerencias (UX-05, simplificada después)
 
-`console_suggestions.go` filtra nombres y descripciones localizadas con `Fold`.
-Prioriza nombre exacto, prefijo de nombre, inicio de descripción, frase contenida
-y palabras; una vez que se escriben argumentos no busca acciones por ese texto.
-No consulta DB, IPC ni red al escribir. `commandmeta` contiene solo metadatos:
-`ConsoleCommands` y la ayuda de consola derivan de ahí; la CLI comparte usos,
-descripciones y nombres de subcomandos de su completado. El dispatch sigue en
-cada cliente. No hay autocompletado dinámico de argumentos en la paleta.
+**Una regla por tecla** (`console_suggestions.go`). La primera versión pedía
+aprender un modo: nada elegido al escribir (`pau` + Enter = «comando
+desconocido»), Enter que solo rellenaba (dos Enter para `next`), ↑ y ↓
+asimétricos y un Esc oculto de «deseleccionar». Ahora:
 
-`conChoice` guarda el nombre seleccionado; ↓ entra en la lista y, una vez
-seleccionada una acción, ↑/↓ y Tab/Shift+Tab la recorren.
-Enter rellena únicamente el comando y un espacio si admite argumentos. Nunca
-inserta marcadores como `<nombre>`. Sin selección, Enter usa `execConsole` y sus
-validaciones. Cualquier edición o recorrido de historial retira la selección;
-Ctrl+↑/↓ conservan historial y borrador incluso durante una selección; ↑
-fuera de la lista también recupera historial y ↓ devuelve el borrador cuando
-se está recorriendo ese historial. Escape vuelve de selección a edición,
-cancela la confirmación pendiente o cierra, en ese orden. La tecla configurada
-para abrir la paleta también la cierra y descarta confirmaciones. Las teclas
-internas de edición/selección son las mismas con default, vim y overrides.
+- `conItems` es la lista elegible; `conCursor` la fila elegida. Al escribir
+  queda elegida la primera; con la búsqueda vacía, ninguna hasta ↓, para que
+  un Enter vacío nunca repita nada. La selección guardada (`conSel`) solo vale
+  mientras la entrada siga siendo `conSelFor`: editar vuelve al default sin
+  que cada camino de edición tenga que limpiarla.
+- `conAction` decide Enter, y la MISMA decisión dibuja la línea que lo anuncia
+  bajo la lista: ejecuta lo listo, completa lo que pide argumentos
+  obligatorios (`ArgsKey` que no empieza por `[`), rellena sin ejecutar lo
+  marcado `Confirm` (`clear`, `kill`) y explica lo no disponible. Un comando
+  escrito ENTERO se ejecuta tal cual, también si la lista lo marca no
+  disponible: paridad con la CLI, el demonio da su mensaje.
+- ↑/↓ y Tab/Shift+Tab mueven sin dar la vuelta; sin lista, o ya recorriendo
+  el historial, ↑/↓ son historial. Ctrl+↑/↓ siempre son historial.
+- Esc: confirmación → texto → cerrar. El texto que trajo un acceso directo
+  (`conPreset`, Ctrl+S) no lo escribió el usuario: Esc cierra.
+- `conRun` es el único camino de ejecución (eco, historial, `execConsole`).
+
+Búsqueda (`conSearch`), con orden determinista (nivel, desempate, posición en
+la tabla): nombre exacto · prefijo · cada palabra empieza una palabra del
+nombre (`pl pl`) · todas las palabras en la descripción en/es (`siguiente`
+con la UI en inglés: alias sin inventar datos) · subsecuencia difusa con
+`sahilm/fuzzy`, el buscador que ya usaba el selector, que exige dos letras y
+empezar palabra. Los índices coincidentes se subrayan, también dentro de la
+banda elegida y con NO_COLOR. `nombre␠` de un padre enseña solo sus
+subcomandos (más el padre si sus argumentos son opcionales, como `viz`);
+cualquier otro pasa a argumentos y la lista se aparta. Con la búsqueda vacía,
+arriba van los recientes (`conHistory`, solo de la sesión, sin repetir,
+máximo 5).
+
+Contexto (`console_context.go`): `conUnavailable` apaga solo lo que el demonio
+rechazaría con certeza según `Status` (pausa/seek sin pista; next/prev/jump/
+move/remove/clear/playlist save con la cola vacía; undo sin `UndoToken`; cls
+sin salida). `toggle` sin pista NO, porque reanuda la sesión. Sin estado no se
+adivina nada. `commandmeta` suma dos metadatos de paleta junto a `Group`:
+`Keys` (acciones de `[keys]`, que se muestran con la tecla del mapa efectivo)
+y `Confirm`. No consulta DB, IPC ni red al escribir; el dispatch sigue en
+cada cliente y no hay autocompletado dinámico de argumentos.
 
 **Presentación (`console_catalog.go`).** Cada entrada de `commandmeta` lleva
 su categoría (`Group`, clave i18n) y la tabla las tiene SEGUIDAS: un test exige
 que ningún grupo reaparezca, porque la paleta dibuja una cabecera al cambiar de
 categoría. Tres estados:
 
-- **Recién abierta** (sin salida ni texto, `conBrowsing`): el catálogo entero
-  por categorías ocupa el cuerpo disponible. La ventana sigue a la
-  selección y la categoría de la primera fila visible se queda arriba.
+- **Recién abierta** (sin salida ni texto, `conBrowsing`): recientes y el
+  catálogo entero por categorías ocupan el cuerpo disponible. La ventana sigue
+  a la selección (`conWindow`); si no cabe todo, una fila arriba y/o abajo
+  dice cuántas quedan («↑/↓ N más»), y la de arriba lleva la categoría de la
+  primera fila visible. Sin sitio para indicadores, esa categoría se queda
+  arriba igualmente.
 - **Escribiendo:** lista por relevancia, sin cabeceras. Sin salida previa usa
   todo el cuerpo; con resultados reserva hasta siete filas a las sugerencias
   (como máximo la mitad del cuerpo), dejando sitio para leer la salida.
-  La selección muestra también la descripción envuelta, incluso en modo
-  de columnas. Una búsqueda sin coincidencias lo dice explícitamente; los
+  Bajo la lista va la descripción envuelta SOLO si en su fila no cabe, y
+  siempre la línea de qué hará Enter; nunca deja la lista con menos de dos
+  filas. Una búsqueda sin coincidencias lo dice explícitamente; los
   argumentos de un comando válido siguen mostrando su gramática.
 - **`help`:** el mismo catálogo con las descripciones ENVUELTAS, impreso en la
   salida al ancho del momento; un uso que no cabe en su columna baja a su
@@ -344,7 +391,8 @@ Identidad: las cabeceras repiten la forma del título del marco (`─ Título �
 y no son bandas, porque la banda (`selected`) es la fila elegida y tiene que
 ser la única. Esa fila lleva `❯`, el glifo del prompt (Enter la escribe ahí), y
 el marcador funciona sin color. El nombre va en accent negrita y los argumentos
-atenuados. El borde muestra cuántas coincidencias hay o cuál se eligió. El pie
+atenuados; la tecla equivalente, a la derecha y atenuada, es lo primero que se
+omite si falta sitio. Una fila no disponible se atenúa con su motivo. El borde muestra cuántas coincidencias hay o cuál se eligió. El pie
 se envuelve por acciones enteras y resalta la tecla de cada una.
 
 `clip()` recorta también un texto de EXACTAMENTE w celdas (truncate reserva la

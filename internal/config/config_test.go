@@ -977,3 +977,73 @@ func TestHexFieldsSeClampanTodos(t *testing.T) {
 		}
 	}
 }
+
+// TestLoadLyrics: [lyrics] nace apagado con parámetros ya válidos, un config
+// viejo sin la sección los conserva, y lo fuera de rango se acota. nan/inf
+// (TOML los admite) vuelven al default: NaN sobrevive a toda comparación,
+// así que un clamp a secas lo dejaría pasar hasta el reloj de la TUI.
+func TestLoadLyrics(t *testing.T) {
+	path := env(t)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	def := Default().Lyrics
+	if def.Shimmer || def.ShimmerSweep != 2.4 || def.ShimmerIntensity != 0.35 || def.ShimmerFPS != 20 {
+		t.Fatalf("defaults inesperados: %+v", def)
+	}
+	for _, tc := range []struct {
+		body string
+		want Lyrics
+	}{
+		{"", def},
+		{"[lyrics]\nshimmer = true\n", Lyrics{Shimmer: true, ShimmerSweep: 2.4, ShimmerIntensity: 0.35, ShimmerFPS: 20}},
+		{"[lyrics]\nshimmer_sweep = nan\nshimmer_intensity = inf\n", def},
+		{"[lyrics]\nshimmer_sweep = -inf\nshimmer_intensity = -nan\n", def},
+		{"[lyrics]\nshimmer_sweep = 0.1\nshimmer_intensity = 7\nshimmer_fps = 500\n", Lyrics{ShimmerSweep: ShimmerSweepMin, ShimmerIntensity: 1, ShimmerFPS: ShimmerFPSMax}},
+		{"[lyrics]\nshimmer_sweep = 99\nshimmer_intensity = -1\nshimmer_fps = 0\n", Lyrics{ShimmerSweep: ShimmerSweepMax, ShimmerIntensity: 0, ShimmerFPS: ShimmerFPSMin}},
+		{"[lyrics]\nshimmer_color = \"#89b4fa\"\n", Lyrics{ShimmerSweep: 2.4, ShimmerIntensity: 0.35, ShimmerFPS: 20, ShimmerColor: "#89b4fa"}},
+		{"[lyrics]\nshimmer_color = \"azul\"\n", def},
+	} {
+		if err := os.WriteFile(path, []byte("music_dir = \"~/Music\"\n"+tc.body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Lyrics != tc.want {
+			t.Errorf("%q: %+v, quería %+v", tc.body, cfg.Lyrics, tc.want)
+		}
+	}
+	// La plantilla de un config nuevo la documenta y se decodifica igual.
+	if !strings.Contains(defaultConfigTOML(), "[lyrics]") {
+		t.Fatal("la plantilla no documenta [lyrics]")
+	}
+}
+
+// TestLoadBarsGravityNoFinito: la guarda se escribía `g <= 0 || g >= 1`, que
+// NaN atraviesa (las dos comparaciones dan false). Un `bars_gravity = nan`
+// dejaba las barras en NaN y tumbaba la TUI con banner = "titlebar".
+func TestLoadBarsGravityNoFinito(t *testing.T) {
+	path := env(t)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	def := Default().Visualizer.BarsGravity
+	for v, want := range map[string]float64{
+		"nan": def, "-nan": def, "inf": def, "-inf": def,
+		"0": def, "1": def, "-0.5": def, "0.85": 0.85,
+	} {
+		body := "music_dir = \"~/Music\"\n[visualizer]\nbars_gravity = " + v + "\n"
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Visualizer.BarsGravity != want {
+			t.Errorf("bars_gravity = %s → %v, quería %v", v, cfg.Visualizer.BarsGravity, want)
+		}
+	}
+}

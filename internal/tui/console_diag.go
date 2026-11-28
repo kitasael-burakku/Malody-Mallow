@@ -336,6 +336,13 @@ func (m *Model) conConfig() tea.Cmd {
 		row("config.bars_gravity", fmt.Sprintf("%g", cfg.Visualizer.BarsGravity))
 		row("config.viz_backend", cfg.Visualizer.Backend)
 
+		sec("config.sec_lyrics")
+		row("config.shimmer", ipc.OnOff(cfg.Lyrics.Shimmer))
+		row("config.shimmer_sweep", fmt.Sprintf("%g", cfg.Lyrics.ShimmerSweep))
+		row("config.shimmer_int", fmt.Sprintf("%g", cfg.Lyrics.ShimmerIntensity))
+		row("config.shimmer_fps", fmt.Sprintf("%d", cfg.Lyrics.ShimmerFPS))
+		row("config.shimmer_color", orUnsetTUI(cfg.Lyrics.ShimmerColor, i18n.T("config.shimmer_auto")))
+
 		sec("config.sec_ytdlp")
 		row("info.ytdlp_cookies", orUnsetTUI(cfg.Ytdlp.CookiesFromBrowser, unset))
 

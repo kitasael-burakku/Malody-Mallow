@@ -94,7 +94,8 @@ const conHistMax = 50
 
 func (m *Model) openConsole() tea.Cmd {
 	m.overlay = ovConsole
-	m.conChoice = ""
+	m.conSelOn = false
+	m.conPreset = ""
 	m.conPlConfirm = ""
 	m.conInput = textinput.New()
 	m.conInput.Prompt = "❯ "
@@ -127,84 +128,62 @@ func (m *Model) conErr(text string) {
 func (m *Model) handleConsoleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc":
-		if m.conChoice != "" {
-			m.conChoice = ""
-			return m, nil
-		}
+		// Un nivel por pulsación: cancelar la confirmación, borrar lo
+		// escrito, cerrar. Lo que trajo un acceso directo (ctrl+s) no lo
+		// escribió el usuario: Esc cancela el acceso y vuelve a donde estaba.
 		if name := m.conPlConfirm; name != "" {
 			m.conPlConfirm = ""
 			m.conInput.SetValue("")
 			m.conPrint(m.st.dim.Render(i18n.Tf("pl.delete_kept", name)))
 			return m, nil
 		}
+		if v := m.conInput.Value(); v != "" && v != m.conPreset {
+			m.conInput.SetValue("")
+			m.conSelOn = false
+			m.conHistIdx = len(m.conHistory)
+			return m, nil
+		}
 		m.getGen++ // invalida una finalización de descarga cerrada
 		m.overlay = ovNone
 		return m, nil
 	case m.keys["palette"]:
-		m.conChoice = ""
 		m.conPlConfirm = ""
 		m.getGen++ // invalida una finalización de descarga cerrada
 		m.overlay = ovNone
 		return m, nil
 	case "tab", "shift+tab":
-		m.conSelectSuggestion(msg.String() == "shift+tab")
+		if msg.String() == "tab" {
+			m.conMove(1)
+		} else {
+			m.conMove(-1)
+		}
 		return m, nil
 	case "enter":
-		if m.conAcceptSuggestion() {
+		act, text, _ := m.conAction()
+		switch act {
+		case conActOff:
+			m.conPrint(m.st.dim.Render(i18n.Tf("con.enter_off", i18n.T(text))))
 			return m, nil
+		case conActFill:
+			m.conFill(text)
+			return m, nil
+		case conActRun:
+			return m.conRun(text)
 		}
 		line := strings.TrimSpace(m.conInput.Value())
-		m.conInput.SetValue("")
 		if line == "" && m.conPlConfirm == "" {
 			return m, nil
 		}
-		// Volver siempre al fondo al ejecutar un comando nuevo: si el
-		// usuario había hecho pgup para leer output viejo, el resultado de
-		// ESTE comando (y su eco) podía quedar fuera de la vista sin
-		// ninguna señal de que se ejecutó (hallazgo UX-N1 de la auditoría).
-		m.conScroll = 0
-		m.conPrint(m.st.accent.Render("❯ ") + m.st.text.Render(line))
-		m.conHistory = append(m.conHistory, line)
-		if len(m.conHistory) > conHistMax {
-			m.conHistory = m.conHistory[len(m.conHistory)-conHistMax:]
-		}
-		m.conHistIdx = len(m.conHistory)
-		return m.execConsole(line)
-	case "up", "ctrl+up":
-		if m.conChoice != "" && msg.String() == "up" {
-			m.conSelectSuggestion(true)
+		return m.conRun(line)
+	case "up", "down":
+		// Recorriendo el historial, ↑/↓ lo siguen recorriendo; si no, mueven
+		// la lista, y sin lista que mover caen al historial (como una shell).
+		if m.conHistIdx == len(m.conHistory) && m.conMove(map[string]int{"up": -1, "down": 1}[msg.String()]) {
 			return m, nil
 		}
-		m.conChoice = ""
-		if len(m.conHistory) == 0 {
-			return m, nil
-		}
-		if m.conHistIdx == len(m.conHistory) {
-			m.conHistDraft = m.conInput.Value()
-		}
-		if m.conHistIdx > 0 {
-			m.conHistIdx--
-		}
-		m.conInput.SetValue(m.conHistory[m.conHistIdx])
-		m.conInput.CursorEnd()
-		return m, nil
-	case "down", "ctrl+down":
-		if msg.String() == "down" && (m.conChoice != "" || m.conHistIdx == len(m.conHistory)) && len(m.conSuggestions()) > 0 {
-			m.conSelectSuggestion(false)
-			return m, nil
-		}
-		m.conChoice = ""
-		if len(m.conHistory) == 0 || m.conHistIdx >= len(m.conHistory) {
-			return m, nil
-		}
-		m.conHistIdx++
-		if m.conHistIdx == len(m.conHistory) {
-			m.conInput.SetValue(m.conHistDraft)
-		} else {
-			m.conInput.SetValue(m.conHistory[m.conHistIdx])
-		}
-		m.conInput.CursorEnd()
-		return m, nil
+		return m.conHistoryStep(msg.String() == "up")
+	case "ctrl+up", "ctrl+down":
+		return m.conHistoryStep(msg.String() == "ctrl+up")
 	case "pgup":
 		m.conScroll += 5
 		return m, nil
@@ -228,10 +207,58 @@ func (m *Model) handleConsoleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.conScroll = 0
 		return m, nil
 	}
-	m.conChoice = ""
 	var cmd tea.Cmd
 	m.conInput, cmd = m.conInput.Update(msg)
 	return m, cmd
+}
+
+// conRun es el ÚNICO camino de ejecución, escrita o elegida: eco, historial
+// y despacho. Volver siempre al fondo al ejecutar un comando nuevo: si el
+// usuario había hecho pgup para leer output viejo, el resultado de ESTE
+// comando (y su eco) podía quedar fuera de la vista sin ninguna señal de que
+// se ejecutó (hallazgo UX-N1 de la auditoría).
+func (m *Model) conRun(line string) (tea.Model, tea.Cmd) {
+	m.conInput.SetValue("")
+	m.conSelOn = false
+	m.conScroll = 0
+	m.conPrint(m.st.accent.Render("❯ ") + m.st.text.Render(line))
+	m.conHistory = append(m.conHistory, line)
+	if len(m.conHistory) > conHistMax {
+		m.conHistory = m.conHistory[len(m.conHistory)-conHistMax:]
+	}
+	m.conHistIdx = len(m.conHistory)
+	return m.execConsole(line)
+}
+
+// conHistoryStep recorre el historial (back = más viejo); al volver al final
+// recupera el borrador que había antes de empezar a recorrerlo.
+func (m *Model) conHistoryStep(back bool) (tea.Model, tea.Cmd) {
+	m.conSelOn = false
+	if len(m.conHistory) == 0 {
+		return m, nil
+	}
+	if back {
+		if m.conHistIdx == len(m.conHistory) {
+			m.conHistDraft = m.conInput.Value()
+		}
+		if m.conHistIdx > 0 {
+			m.conHistIdx--
+		}
+		m.conInput.SetValue(m.conHistory[m.conHistIdx])
+		m.conInput.CursorEnd()
+		return m, nil
+	}
+	if m.conHistIdx >= len(m.conHistory) {
+		return m, nil
+	}
+	m.conHistIdx++
+	if m.conHistIdx == len(m.conHistory) {
+		m.conInput.SetValue(m.conHistDraft)
+	} else {
+		m.conInput.SetValue(m.conHistory[m.conHistIdx])
+	}
+	m.conInput.CursorEnd()
+	return m, nil
 }
 
 // ConsoleCommands deriva del catálogo compartido. Los tests verifican cada
@@ -382,6 +409,34 @@ func (m *Model) execConsole(line string) (tea.Model, tea.Cmd) {
 			m.conPrint(m.st.dim.Render(i18n.T("con.viz_off")))
 		}
 		return m, m.armVizTick()
+	case "shimmer":
+		// Como `viz <estilo>`: es una preferencia de la TUI, así que se
+		// aplica en vivo Y se guarda; si guardar falla, no se aplica.
+		on := !m.cfg.Lyrics.Shimmer
+		switch {
+		case len(args) == 0:
+		case len(args) == 1 && (args[0] == "on" || args[0] == "off"):
+			on = args[0] == "on"
+		default:
+			m.conErr(i18n.T("con.shimmer_usage"))
+			return m, nil
+		}
+		if err := config.SaveLyricsShimmer(on); err != nil {
+			m.conErr(err.Error())
+			return m, nil
+		}
+		m.cfg.Lyrics.Shimmer = on
+		if !on {
+			m.conPrint(m.st.dim.Render(i18n.T("con.shimmer_off")))
+			return m, nil
+		}
+		m.conPrint(m.st.playing.Render(i18n.T("con.shimmer_on")))
+		if !m.shimmerEnabled() {
+			m.conPrint(m.st.dim.Render(i18n.T("con.shimmer_nocolor")))
+		}
+		// Con la paleta encima las letras no se ven: el reloj lo arma
+		// tickMsg al cerrarla. Apagada, el que estuviera en vuelo muere solo.
+		return m, m.armShimmerTick()
 	case "play":
 		// Una consulta por argumento, como la CLI (ver buildRequest).
 		req := ipc.Request{Cmd: "play"}
@@ -1073,17 +1128,18 @@ func (m *Model) consoleView() string {
 	// Se reserva también la celda del cursor al final de la entrada.
 	m.conInput.Width = max(1, innerW-lipgloss.Width(m.conInput.Prompt)-1)
 	lines := []string{conFit(m.conInput.View(), innerW), m.st.border.Render(strings.Repeat("─", innerW))}
-	hintKey := "con.hint"
-	if len(m.conLines) > 0 {
-		hintKey = "con.hint_output"
+	esc := i18n.T("con.esc_close")
+	if v := m.conInput.Value(); v != "" && v != m.conPreset {
+		esc = i18n.T("con.esc_clear")
 	}
-	if m.conChoice != "" {
-		hintKey = "con.hint_select"
+	hint := i18n.Tf("con.hint", esc)
+	if len(m.conLines) > 0 {
+		hint = i18n.Tf("con.hint_output", esc)
 	}
 	if m.conPlConfirm != "" {
-		hintKey = "con.hint_confirm"
+		hint = i18n.T("con.hint_confirm")
 	}
-	hints := m.conHintLines(i18n.T(hintKey), innerW, 2)
+	hints := m.conHintLines(hint, innerW, 2)
 	for len(hints) < 2 {
 		hints = append(hints, "")
 	}

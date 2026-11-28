@@ -2,6 +2,123 @@
 
 Índice: [`README.md`](README.md).
 
+## v1.23.15 (2026-11-28) — paleta entendible y brillo opcional de letras
+
+**Estado:** commit y tag anotado locales, autorizados por el dueño; el push y
+la publicación del PKGBUILD los hace él (el `pkgver` del PKGBUILD queda subido
+sin commit; los checksums se regeneran tras empujar el tag). El dueño ya
+instaló y usa el binario de este trabajo. **1.22.15 → 1.23.15**, cambio
+grande: cambia
+el recorrido de interacción de la paleta (qué hace Enter, ↑/↓ y Esc) y suma
+una animación configurable. No toca demonio, protocolo ni reproducción.
+
+**Problema (palabras del dueño: «algo confusa; hazla más manejable»).** La
+paleta de la 1.22.14 obligaba a aprender un modo. No había nada elegido al
+escribir (`pau` + Enter daba «comando desconocido»), Enter solo rellenaba
+(dos Enter para `next`), ↓ entraba en la lista pero ↑ iba al historial, Esc
+tenía un nivel oculto de «deseleccionar», el pie cambiaba entre cuatro
+variantes y el historial no se veía. Se cerraron con el dueño tres decisiones:
+Enter ejecuta lo listo, se incluyen los cuatro extras (recientes, difusa con
+resaltado, tecla equivalente y no disponibles) y el shimmer va apagado por
+defecto.
+
+**Paleta.** Una regla por tecla, contada en la ficha de la
+[TUI](../architecture/tui.md#paleta-con-sugerencias-ux-05-simplificada-después).
+La misma función (`conAction`) decide Enter y dibuja la línea que lo anuncia,
+así que lo que se lee y lo que pasa no pueden divergir. `conRun` es el único
+camino de ejecución. Durante la implementación salió un caso real:
+Ctrl+S abre la paleta con `playlist save ` y Esc tenía que volver a la vista
+anterior, pero con «Esc borra el texto» se quedaba abierta (lo cazó
+`TestSaveQueueShortcut`, que ya existía). Se resolvió con `conPreset`. La
+búsqueda difusa reutiliza `sahilm/fuzzy`, que ya usaba el selector. El
+«alias» es la descripción en el otro idioma, sin inventar datos.
+`commandmeta` suma `Keys` y `Confirm` en la misma tabla.
+
+**Shimmer.** `[lyrics] shimmer/shimmer_sweep/shimmer_intensity/shimmer_fps`
+(false / 2.4 s / 0.35 / 20). nan/inf vuelven al default antes del clamp
+(invariante NaN). Reloj propio con el patrón de `logoTicking`; en la pausa
+entre pasadas agenda un único tick. Va por grafemas (`uniseg`, que pasa de
+indirecta a directa con la misma versión, igual que `termenv`). Con la onda
+activa la respiración se apaga. Primero se atribuyó una diferencia de color
+del escalón 0 a `blendHex`; lo medido la descartó (es la conversión TrueColor
+de termenv, igual para la línea sin onda) y el cambio se deshizo.
+
+**Verificación en ambas direcciones.** 21 mutaciones dirigidas al código nuevo
+(Enter completa, primera elegida, `Confirm`, recientes sin duplicados, inicio
+de palabra difuso, no disponible, tecla del mapa efectivo, `nombre␠`, preset,
+historial primero, niveles de Esc, indicadores, NaN de config, grafemas, reloj
+en pausa, autocancelación, delay de la pausa, ayuda tapando, NO_COLOR, onda en
+las letras, respiración apagada): todas compilan y fallan por su razón;
+restauradas con `cp`. El test de recientes no ejercía duplicados dentro de los
+cinco primeros; la mutación lo destapó y se corrigieron los datos. Suite
+completa, `-race` en tui/config/commandmeta, `go vet` y build correctos.
+`TestAdvanceObsoletoTrasJump` era intermitente sin relación con este cambio
+(1/12 sobre `HEAD` exportado, 3/12 con los cambios, 4/20 en la 1.22.15); se
+investigó y cerró en el mismo trabajo (ver abajo).
+
+**Mediciones** (sandbox con XDG privados, `ao=null`, viz apagado, bus propio;
+CPU del proceso TUI con demonio embebido durante 60 s, % de un núcleo):
+
+| Escenario | 1.22.15 | Sin versión |
+| --- | --- | --- |
+| ctrl+t, sonando, shimmer apagado | 0,66 | 0,53 |
+| ctrl+t, sonando, shimmer encendido | — | 1,08 / 0,93 |
+| ctrl+t, en pausa, shimmer encendido | — | 0,26 |
+| panel de letras, sonando, apagado | 0,96 | 0,86 |
+| panel de letras, sonando, encendido | — | 2,28 |
+
+RSS 25–27 MB en todos. Apagado no hay regresión medible. Encendido cuesta
++0,3–0,5 puntos en ctrl+t y +1,4 en la vista principal, que redibuja todos los
+paneles 20 veces por segundo; por eso nace apagado. `shimmerLine`: 22 µs por
+línea. El render de la paleta con búsqueda pasa de 0,15 a 0,30 ms (benchmark);
+solo corre con la paleta abierta, así que no se cachea.
+
+**En vivo** (tmux, sin Kitty): la onda cruza de izquierda a
+derecha sobre japonés, emoji con ZWJ y acentos sin mover el texto; la paleta
+se capturó a 80×24, 40×12 y 140×42, en es/en, con NO_COLOR (sin color de
+primer plano). **Pendiente del dueño:** juzgar a ojo la intensidad y la
+velocidad del shimmer en su tema y su terminal, y la paleta en su sesión real.
+
+**Segunda tanda (mismo día, a pedido del dueño).**
+
+- *Comando `shimmer [on|off]`* en la consola (solo consola, como `viz`):
+  alterna o fija, aplica en vivo y persiste en `[lyrics]` con `saveKey`; un
+  config sin la sección la recibe al final. Si guardar falla no se aplica.
+  Tres mutaciones (alternar, aplicar en vivo, no aplicar tras un fallo)
+  fallan por su razón. Al config real del dueño se le añadió `[lyrics]` a
+  mano, con su permiso y respaldo previo: la plantilla solo se escribe en
+  configs nuevos, así que los existentes nunca la ven.
+- *`bars_gravity = nan` tumbaba la TUI.* La guarda `g <= 0 || g >= 1` deja
+  pasar NaN. Cada barra que caía quedaba en NaN para siempre (`raw > NaN`
+  nunca es cierto), `logoEnergy` sumaba NaN, la onda del banner acumulaba
+  NaN en `phase` y `rampIdx` indexaba el gradiente con `int(NaN)` = mínimo de
+  int64. Reproducido de punta a punta en el sandbox (banner `titlebar`, viz
+  simulado sin `pw-record`): `index out of range [-9223372036854775808]` en
+  `logo.go` segundos después de dar play; con el arreglo, 15 s sonando sin
+  incidencias y `bars_gravity` corregido a 0.92. Arreglo en dos capas, como
+  el resto del invariante NaN: la guarda de `config.Load` se escribe en
+  positivo (`!(g > 0 && g < 1)`), y el banner descarta una energía no finita
+  y acota su índice por los dos lados. Cada capa tiene su mutación.
+- *`TestAdvanceObsoletoTrasJump`* era una carrera del ARNÉS, no del demonio.
+  La primera hipótesis (la recarga justo tras `Do(jump)`) no se sostuvo: 5
+  sondas no vieron nada. 25 sondas que repiten el test entero mostraron el
+  hueco en 12: `jump 0` recarga la misma ruta, las esperas pasan en 0,1 ms
+  con el estado de antes, y mpv pasa ~0,1 ms sin `path` al procesar el
+  `loadfile replace`. `checkSync` espera ahora a que mpv tenga archivo; 0/40
+  fallos, y sin la guarda de generación sigue fallando siempre, por la razón
+  correcta. La trampa quedó en `docs/development/verificacion.md`.
+- *La onda no se veía en el tema del dueño* (captura suya, binario nuevo y
+  `shimmer = true`). Defecto de diseño, no de instalación: iba siempre hacia
+  `text`, y con accent `#ffffff` y text `#e2e8fd` el pico a 0.35 era
+  `#f5f7fe`. Ahora `shimmerTarget` usa `text` solo si se separa al menos 60
+  del accent; si no, el color vivo del tema más lejano (en su tema,
+  `#89b4fa`, el de su barra) y `dim` como último recurso monocromo (era el
+  más lejano del blanco, pero oscurece: sombra, no brillo). Nueva clave
+  opcional `shimmer_color`, fuera de `hexFields` porque "" significa
+  automático. Cinco mutaciones; la primera reproduce exactamente el caso
+  (pico a 13 del accent). En el sandbox con sus colores, la línea recorre
+  de `#ffffff` a `#d6e5fe` y vuelve.
+
 ## v1.22.15 (2026-11-08) — nombres de descarga acotados por bytes
 
 **Estado:** commit y tag anotado locales; publicación pendiente.

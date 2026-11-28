@@ -29,7 +29,7 @@ func TestConBrowseCatalogo(t *testing.T) {
 			if !strings.Contains(out, i18n.T("cmd.group.playback")) || !strings.Contains(out, "play") {
 				t.Fatalf("%s %v: falta el catálogo inicial:\n%s", lang, size, out)
 			}
-			for m.conChoice != "playlist import" {
+			for conChosen(m) != "playlist import" {
 				conKey(m, tea.KeyTab)
 			}
 			out = m.consoleView()
@@ -48,7 +48,8 @@ func TestConBrowseCatalogo(t *testing.T) {
 }
 
 // TestConFiltroSinCabeceras: al escribir, la lista va por relevancia y no
-// repite cabeceras de categoría; el borde dice cuántas hay y cuál se eligió.
+// repite cabeceras de categoría; el borde dice cuál está elegida de cuántas,
+// y con la búsqueda vacía cuántos comandos hay.
 func TestConFiltroSinCabeceras(t *testing.T) {
 	old := i18n.Code()
 	t.Cleanup(func() { i18n.Set(old) })
@@ -56,17 +57,20 @@ func TestConFiltroSinCabeceras(t *testing.T) {
 	m := newConModel()
 	m.openConsole()
 	m.width, m.height = 100, 30
+	if out := m.consoleView(); !strings.Contains(out, i18n.Tf("con.count", len(m.conItems()))) {
+		t.Fatalf("falta el contador del catálogo:\n%s", out)
+	}
 	conType(m, "playlist")
-	n := len(m.conSuggestions())
+	n := len(m.conItems())
 	out := m.consoleView()
 	if strings.Contains(out, "─ "+i18n.T("cmd.group.playlists")+" ─") {
 		t.Fatalf("cabecera en modo filtro:\n%s", out)
 	}
-	if !strings.Contains(out, i18n.Tf("con.count", n)) {
-		t.Fatalf("falta el contador %d:\n%s", n, out)
+	if !strings.Contains(out, i18n.Tf("con.pos", 1, n)) {
+		t.Fatalf("falta la posición de la primera, elegida por defecto:\n%s", out)
 	}
 	conKey(m, tea.KeyTab)
-	if out = m.consoleView(); !strings.Contains(out, i18n.Tf("con.pos", 1, n)) {
+	if out = m.consoleView(); !strings.Contains(out, i18n.Tf("con.pos", 2, n)) {
 		t.Fatalf("falta la posición elegida:\n%s", out)
 	}
 }

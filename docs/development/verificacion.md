@@ -197,6 +197,17 @@ lo fijaban por el camino viejo.
   asíncrono posterior. Un test que mande el comando y lea el estado enseguida
   es intermitente por construcción: hay que pollear. Encontrado en `TestSubscribe`
   (3 de 40 corridas fallaban, siempre por leer 60 donde ya debía haber 70).
+- **Esperar a un valor que no cambia no demuestra nada.** `jump 0` recarga la
+  MISMA ruta: `waitPath(a)` y `waitPlaylist(2)` pasaban en 0,1 ms con el
+  estado de ANTES de la recarga, y luego mpv pasa ~0,1 ms sin propiedad
+  `path` mientras procesa el `loadfile replace` (`CurrentPath` da `""`). Una
+  lectura única caía ahí 1 de cada ~8 corridas de
+  `TestAdvanceObsoletoTrasJump` (12 de 25 sondas vieron el hueco).
+  `checkSync` ahora espera a que mpv tenga archivo antes de comparar; una
+  desincronía real es persistente y sigue fallando (contraprueba: sin la
+  guarda de generación falla siempre). Se buscó primero en el sitio
+  equivocado (la recarga justo tras `Do`), y una sonda de 5 corridas no vio
+  nada: el hueco aparece DESPUÉS de las esperas, y con pocas corridas no se ve.
 
 ## CI
 

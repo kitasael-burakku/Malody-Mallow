@@ -126,6 +126,10 @@ type Model struct {
 
 	logo        logoModel
 	logoTicking bool
+	// shimmerTicking: hay un reloj de la onda de las letras en vuelo
+	// (lyrics_shimmer.go); shimRamp cachea sus estilos por tema.
+	shimmerTicking bool
+	shimRamp       shimmerRamp
 	// splash: la pantalla de bienvenida sigue en pantalla. Arranca en true
 	// con [theme] banner = "splash" y la apaga el tick (o cualquier tecla).
 	splash bool
@@ -134,7 +138,14 @@ type Model struct {
 	langCursor int
 
 	// Paleta de comandos (ctrl+p): consola integrada.
-	conChoice string // nombre seleccionado; vacío = edición/ejecución directa
+	// conSel es la fila elegida con las flechas, y solo vale mientras la
+	// entrada siga siendo conSelFor (ver conCursor); conSelOn = hay elección.
+	conSel    int
+	conSelFor string
+	conSelOn  bool
+	// conPreset es el texto con que un acceso directo abrió la paleta
+	// (ctrl+s → "playlist save "): Esc sobre él cierra en vez de borrarlo.
+	conPreset string
 	conInput  textinput.Model
 	conLines  []string
 	// Historial de comandos (Ctrl+↑/↓, o ↑/↓ fuera de la lista): conHistIdx
@@ -578,8 +589,12 @@ func (m *Model) applyStatus(resp ipc.Response) tea.Cmd {
 		}
 	}
 	// Si esta foto arrancó la reproducción, la onda del logo despierta ya
-	// (sin esperar al tick de 500 ms).
+	// (sin esperar al tick de 500 ms). La de las letras, igual: también la
+	// despierta la primera línea vigente de una pista.
 	if c := m.armLogoTick(); c != nil {
+		cmds = append(cmds, c)
+	}
+	if c := m.armShimmerTick(); c != nil {
 		cmds = append(cmds, c)
 	}
 	return tea.Batch(cmds...)
@@ -617,7 +632,19 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if c := m.armVizTick(); c != nil {
 			cmds = append(cmds, c)
 		}
+		if c := m.armShimmerTick(); c != nil {
+			cmds = append(cmds, c)
+		}
 		return m, tea.Batch(cmds...)
+
+	case shimmerTickMsg:
+		// Mismo contrato que logoTickMsg: fuera de shimmerRunning el reloj
+		// muere, y tickMsg o applyStatus lo rearman cuando vuelva a tocar.
+		if !m.shimmerRunning() {
+			m.shimmerTicking = false
+			return m, nil
+		}
+		return m, m.shimmerTickCmd()
 
 	case logoTickMsg:
 		// Oculto o en reposo, la onda muere (congelada a propósito sin

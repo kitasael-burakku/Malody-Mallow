@@ -384,11 +384,20 @@ func (m *Model) npLyricsLines(w, h int) []string {
 		}
 		st := m.styleForLyric(i, active)
 		if i == active && len(wrapped) > 0 {
+			// Todas las filas de la vigente comparten la fase de la onda.
+			wave, shimmering := 0.0, m.shimmerEnabled() && m.playingNow()
+			if shimmering {
+				wave, shimmering = shimmerCenter(shimmerNow(), m.shimmerSweep())
+			}
 			for _, part := range wrapped {
 				if len(out) >= h {
 					break
 				}
-				out = append(out, center(st.Render(part), w))
+				row := st.Render(part)
+				if shimmering {
+					row = m.shimmerLine(part, wave)
+				}
+				out = append(out, center(row, w))
 			}
 			continue
 		}
@@ -532,9 +541,12 @@ func pulseColor(hex string, level float64) lipgloss.Color {
 // música el demonio ya empuja Status (Position) varios veces por segundo, y
 // cada uno de esos pushes re-renderiza esta capa — el pulso viaja gratis en
 // ese mismo tren en vez de abrir un reloj propio.
+//
+// Con [lyrics] shimmer la respiración se apaga: la onda ya da el movimiento,
+// y entre pasadas la línea descansa en su accent liso.
 func (m *Model) activeLyricStyle() lipgloss.Style {
 	base := m.st.accent.Bold(true)
-	if !m.playingNow() {
+	if !m.playingNow() || m.shimmerEnabled() {
 		return base
 	}
 	return lipgloss.NewStyle().

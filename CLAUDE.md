@@ -237,6 +237,16 @@ tomadas.
 
 ## Estado actual
 
+**v1.23.15 — paleta entendible + brillo opcional de letras; commit y tag
+locales** (`internal/version/version.go`). Paleta con una regla por tecla
+(Enter ejecuta lo listo y completa lo que pide argumentos), recientes,
+búsqueda difusa resaltada, tecla equivalente y acciones no disponibles con su
+motivo; `[lyrics] shimmer` apagado por defecto, comando `shimmer` en Ctrl+P y
+color automático que contrasta con el accent. Corrige el cierre de la TUI por
+`bars_gravity = nan` y la intermitencia de `TestAdvanceObsoletoTrasJump`.
+Push y PKGBUILD (checksums tras el push) pendientes del dueño.
+[Cierre y evidencia](docs/history/roadmap-1.17.md#v12315-2026-11-28--paleta-entendible-y-brillo-opcional-de-letras).
+
 **v1.22.15 — nombres de descarga acotados por bytes; commit y tag locales**
 (`internal/version/version.go`). Corrige audio y miniaturas con artistas o
 títulos largos, conservando Unicode, metadatos y cookies. Descarga real del

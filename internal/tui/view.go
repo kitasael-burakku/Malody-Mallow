@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
 
 	"maly/internal/i18n"
 	"maly/internal/ipc"
@@ -389,9 +390,18 @@ func (m *Model) vizStrip(w, h int, lay vizLayout) string {
 
 // vizLines arma las filas del espectro sin panel, para que la capa "Ahora
 // suena" pueda incrustarlas en el suyo.
+//
+// Las celdas llenas se pintan como ESPACIO con color de fondo, no con █: el
+// fondo ocupa la celda exacta en cualquier terminal, mientras que el glifo
+// depende de la fuente, y varias (Iosevka en kitty, la más visible) lo dibujan
+// más estrecho que la celda, así que una barra de dos celdas se veía partida
+// en dos barras finas. La punta parcial (▁…▇) no tiene equivalente de fondo y
+// sigue dependiendo de la fuente. Sin color (NO_COLOR, terminal tonto) un
+// fondo sería invisible: ahí se queda el █ de siempre.
 func (m *Model) vizLines(innerW, innerH int, lay vizLayout) []string {
 	styles := m.vizGradient(innerH)
 	levels := vizLevels(m.vizBars, lay.bars)
+	byBackground := lipgloss.ColorProfile() != termenv.Ascii
 
 	lines := make([]string, innerH)
 	for r := 0; r < innerH; r++ {
@@ -414,9 +424,34 @@ func (m *Model) vizLines(innerW, innerH int, lay vizLayout) []string {
 				cells[c] = cell
 			}
 		}
-		lines[r] = styles[r].Render(string(cells))
+		if !byBackground {
+			lines[r] = styles[r].Render(string(cells))
+			continue
+		}
+		lines[r] = vizRowByBackground(cells, styles[r])
 	}
 	return lines
+}
+
+// vizRowByBackground renderiza una fila por tramos: los de █ como espacios
+// con el color de la fila de fondo, el resto (huecos y puntas) como glifos.
+func vizRowByBackground(cells []rune, fg lipgloss.Style) string {
+	full := vizBlocks[8]
+	bg := fg.Background(fg.GetForeground())
+	var b strings.Builder
+	for i := 0; i < len(cells); {
+		j := i
+		for j < len(cells) && (cells[j] == full) == (cells[i] == full) {
+			j++
+		}
+		if cells[i] == full {
+			b.WriteString(bg.Render(strings.Repeat(" ", j-i)))
+		} else {
+			b.WriteString(fg.Render(string(cells[i:j])))
+		}
+		i = j
+	}
+	return b.String()
 }
 
 // vizLevels agrupa intervalos contiguos del espectro completo, conservando

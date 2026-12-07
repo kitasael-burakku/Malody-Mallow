@@ -237,6 +237,15 @@ tomadas.
 
 ## Estado actual
 
+**v1.23.16 — huecos uniformes en el visualizador; commit y tag locales**
+(`internal/version/version.go`). Todos los huecos de `bars` miden una celda.
+Las barras toman el ancho mínimo con el que caben como mucho 96, y el
+sobrante queda centrado; antes se repartía entre huecos y las agrupaba según
+la fuente. Las celdas llenas se pintan por fondo (`█` sin color). El primer
+diagnóstico, un glifo estrecho, fue erróneo y se corrigió midiendo a pantalla
+completa. Instalado y verificado con captura; push pendiente.
+[Cierre y evidencia](docs/history/roadmap-1.17.md#v12316-2026-12-06--huecos-uniformes-en-el-visualizador).
+
 **v1.23.15 — paleta entendible + brillo opcional de letras; commit y tag
 locales** (`internal/version/version.go`). Paleta con una regla por tecla
 (Enter ejecuta lo listo y completa lo que pide argumentos), recientes,

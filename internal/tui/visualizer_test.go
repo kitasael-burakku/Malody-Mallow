@@ -7,15 +7,20 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
 
 	"maly/internal/config"
 	"maly/internal/viz"
 )
 
 // Con todas las bandas a la misma altura, la salida debe contener barras
-// separadas e igual de anchas, también cuando se alcanza el tope de bandas.
+// igual de anchas con TODOS los huecos de una celda: repartir el sobrante
+// entre algunos huecos agrupaba las barras de forma irregular a pantalla
+// completa. Lo que sobra queda centrado en los bordes, y es menos que una
+// barra más su hueco. La resolución no se regala: se usa el ancho mínimo con
+// el que caben las barras, nunca más de 96.
 func TestVizBarrasUniformes(t *testing.T) {
-	for _, w := range []int{1, 2, 4, 5, 40, 80, 130, 144, 240, 270, 288, 400, 574, 1000} {
+	for _, w := range []int{1, 2, 4, 5, 40, 80, 130, 144, 240, 270, 287, 288, 289, 320, 383, 384, 400, 574, 1000} {
 		t.Run(fmt.Sprint(w), func(t *testing.T) {
 			m := newLayoutTestModel(w, 28)
 			m.vizBars = make([]float64, 96)
@@ -23,22 +28,30 @@ func TestVizBarrasUniformes(t *testing.T) {
 				m.vizBars[i] = 1
 			}
 			row := ansi.Strip(m.vizLines(w, 4, m.layoutOf().viz)[0])
-			if ansi.StringWidth(row) != w || !strings.HasPrefix(row, "█") || !strings.HasSuffix(row, "█") {
+			if ansi.StringWidth(row) != w {
 				t.Fatalf("la franja no ocupa exactamente %d columnas: %q", w, row)
 			}
-			bars := strings.Fields(row)
-			wantCount := min(96, max(1, (w+1)/3))
-			if len(bars) != wantCount {
-				t.Fatalf("%d barras separadas, quería %d: %q", len(bars), wantCount, row)
+			inner := strings.Trim(row, " ")
+			left := len(row) - len(strings.TrimLeft(row, " "))
+			right := len(row) - len(strings.TrimRight(row, " "))
+			if strings.Contains(inner, "  ") {
+				t.Fatalf("hay huecos de más de una columna: %q", row)
 			}
-			barW := ansi.StringWidth(bars[0])
+			bars := strings.Fields(inner)
+			if len(bars) < 1 || len(bars) > 96 {
+				t.Fatalf("%d barras, fuera de [1, 96]: %q", len(bars), row)
+			}
+			barW := len([]rune(bars[0]))
 			for _, bar := range bars {
-				if ansi.StringWidth(bar) != barW {
+				if len([]rune(bar)) != barW {
 					t.Fatalf("barras de anchos distintos: %q", row)
 				}
 			}
-			if strings.Contains(row, "   ") {
-				t.Fatalf("un hueco supera dos columnas: %q", row)
+			if right-left > 1 || left > right || left+right > barW {
+				t.Fatalf("sobrante mal repartido (izq %d, der %d, barra %d): %q", left, right, barW, row)
+			}
+			if w >= 5 && barW > 2 && (w+1)/barW <= 96 {
+				t.Fatalf("barras de %d celdas cuando caben de %d: %q", barW, barW-1, row)
 			}
 		})
 	}
@@ -92,7 +105,9 @@ func TestVizAgudosVisiblesEnAmbasVistas(t *testing.T) {
 				"franja": main[lay.bannerH+lay.topH+lay.vizH-1],
 				"ctrl+t": string([]rune(now[len(now)-2])[1 : w-1]),
 			} {
-				if !strings.HasPrefix(row, " ") || !strings.HasSuffix(row, "█") || len(strings.Fields(row)) != 1 {
+				trimmed := strings.TrimRight(row, " ")
+				margin := len(row) - len(trimmed)
+				if !strings.HasPrefix(row, " ") || !strings.HasSuffix(trimmed, "█") || margin > 2 || len(strings.Fields(row)) != 1 {
 					t.Fatalf("ancho %d, %s: el último grupo no queda solo a la derecha: %q", w, name, row)
 				}
 			}
@@ -123,5 +138,53 @@ func TestVizResizeConservaCaida(t *testing.T) {
 		if v != before[i]*0.5 {
 			t.Fatalf("banda %d perdió su caída al redimensionar: %v → %v", i, before[i], v)
 		}
+	}
+}
+
+// Con color, las celdas llenas son espacios con fondo: el fondo ocupa la
+// celda exacta con cualquier fuente, y el glifo █ no (Iosevka en kitty partía
+// cada barra de dos celdas en dos barras finas). La punta parcial conserva su
+// glifo. Sin color, el fondo sería invisible y vuelve el █.
+func TestVizCeldasLlenasPorFondo(t *testing.T) {
+	const w, h = 40, 4
+	for _, style := range []string{config.VisualizerBars, config.VisualizerContinuous} {
+		t.Run(style, func(t *testing.T) {
+			conColor(t, termenv.TrueColor)
+			m := newLayoutTestModel(w, 28)
+			m.cfg.Visualizer.Style = style
+			m.vizBars = make([]float64, 96)
+			for i := range m.vizBars {
+				m.vizBars[i] = 0.6 // 2 filas llenas y una punta ▃ sobre 4
+			}
+			lay := computeVizLayout(w, style)
+			rows := m.vizLines(w, h, lay)
+			for r, row := range rows {
+				plain := ansi.Strip(row)
+				if strings.ContainsRune(plain, '█') {
+					t.Fatalf("fila %d dibuja █ en vez de fondo: %q", r, plain)
+				}
+				if got := ansi.StringWidth(row); got != w {
+					t.Fatalf("fila %d mide %d columnas, quería %d", r, got, w)
+				}
+			}
+			for _, r := range []int{2, 3} {
+				if !strings.Contains(rows[r], "48;2;") {
+					t.Fatalf("fila llena %d sin color de fondo: %q", r, rows[r])
+				}
+			}
+			if !strings.ContainsRune(ansi.Strip(rows[1]), '▃') {
+				t.Fatalf("la punta perdió su glifo parcial: %q", ansi.Strip(rows[1]))
+			}
+			if strings.Contains(rows[1], "48;2;") || strings.TrimSpace(ansi.Strip(rows[0])) != "" {
+				t.Fatalf("fondo o glifo fuera de las filas llenas: %q", rows[:2])
+			}
+
+			conColor(t, termenv.Ascii)
+			for r, row := range m.vizLines(w, h, lay)[2:] {
+				if !strings.ContainsRune(row, '█') || strings.Contains(row, "48;") {
+					t.Fatalf("sin color, la fila llena %d debe usar █: %q", r+2, row)
+				}
+			}
+		})
 	}
 }

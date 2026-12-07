@@ -7,6 +7,19 @@ completo detrás de cada decisión (qué se midió, qué se descartó y por qué
 vive en `CLAUDE.md`, pensado para quien vaya a tocar el código, no para
 quien solo quiere saber qué cambió.
 
+## v1.23.16 — 2026-12-06
+
+Las barras del visualizador quedan espaciadas de forma regular a cualquier
+ancho. Antes, cuando las 96 barras no llenaban el ancho, las columnas sobrantes
+se repartían entre algunos huecos, que medían el doble, y las barras se veían
+en grupos irregulares, sobre todo a pantalla completa o con fuentes estrechas
+como Iosevka. Ahora todos los huecos miden una celda y las barras se ensanchan
+lo justo para llenar el ancho: a 320 columnas son 80 barras de tres celdas. Lo
+poco que sobra queda en los bordes. Las celdas llenas se pintan además con
+color de fondo, que ocupa la celda entera también en terminales que dibujan
+los bloques con la fuente; sin color (`NO_COLOR`), las barras usan bloques
+como antes.
+
 ## v1.23.15 — 2026-11-28
 
 La paleta Ctrl+P es más fácil de manejar: al escribir queda elegido el primer

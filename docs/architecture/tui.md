@@ -92,11 +92,17 @@ vacías y ese sobrante vuelve a la carátula. La barra de reproducción
 (`nowPanel`) es horizontal y de ancho completo en los TRES modos (decisión
 del dueño: en 26 celdas de columna el progreso no se lee), y el
 visualizador es una FRANJA sin panel propio. `[visualizer].style` elige entre
-`bars` (default: 96 bandas logarítmicas estables, barras de ancho uniforme y
-huecos pequeños) y `continuous` (la franja anterior, una banda por columna).
+`bars` (default: 96 bandas logarítmicas estables; barras de ancho uniforme y
+TODOS los huecos de una celda, con el ancho de barra mínimo —desde dos— que
+deja como mucho 96 barras y el sobrante centrado en los bordes: repartirlo
+entre huecos los agrupaba de forma irregular según la fuente, 1.23.16) y `continuous` (la franja anterior, una banda por columna).
 `computeLayout` resuelve ambos estilos para la franja y el interior de Ctrl+T.
 `vizLevels` cubre el espectro completo conservando los picos, sin normalizar
-las barras por separado. En `bars`, redimensionar conserva la caída de las
+las barras por separado. Las celdas llenas se pintan como espacio con color
+de fondo (`vizRowByBackground`), no con `█`: el glifo depende de la fuente y
+en terminales que usan la fuente para los bloques puede quedar más estrecho
+que la celda (kitty los dibuja por su cuenta y no lo necesita). La punta parcial `▁…▇` sigue siendo glifo, y sin color (perfil
+Ascii) vuelve el `█`. En `bars`, redimensionar conserva la caída de las
 96 bandas. En Ctrl+P, `viz bars` / `viz continuous` aplican el estilo en vivo
 y persisten solo esa clave mediante `SaveVisualizerStyle`; si falla el
 guardado no cambia el estado. Elegir estilo no altera el encendido; `viz`

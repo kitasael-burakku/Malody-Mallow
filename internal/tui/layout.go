@@ -186,13 +186,21 @@ func computeLayout(w, h int, opts layoutOpts) layout {
 	return l
 }
 
-// vizLayout mantiene TODAS las barras igual de anchas. En estilo bars los
-// huecos tienen una celda y reciben el sobrante (como máximo otra celda),
-// para ocupar el ancho completo incluso al alcanzar el límite de 96 barras.
+// vizLayout mantiene TODAS las barras igual de anchas y, en estilo bars, todos
+// los huecos de una celda. Antes el sobrante se repartía entre algunos huecos,
+// que pasaban a medir dos celdas: a pantalla completa (320 columnas con
+// Iosevka) sobraban 33 y las barras se veían en grupos irregulares, más o
+// menos según la fuente, porque el ancho de celda decide las columnas. Ahora
+// el sobrante, menor que una barra más su hueco, queda en los bordes.
 type vizLayout struct {
-	bars, barW, gap, extra int
+	bars, barW, gap, offset int
 }
 
+// computeVizLayout elige en bars el ancho de barra MÍNIMO (desde dos celdas)
+// con el que no caben más de vizBands barras: (w+1)/(barW+1) ≤ vizBands
+// equivale a barW ≥ (w+1)/(vizBands+1). Así conserva tantas barras como
+// entran (hasta 288 columnas siguen siendo de dos celdas). Con ese ancho, n
+// barras y n-1 huecos dejan menos de barW+1 celdas libres, que se centran.
 func computeVizLayout(w int, style string) vizLayout {
 	if w <= 0 {
 		return vizLayout{}
@@ -200,17 +208,17 @@ func computeVizLayout(w int, style string) vizLayout {
 	if style == config.VisualizerContinuous {
 		return vizLayout{bars: w, barW: 1}
 	}
-	n := min(vizBands, max(1, (w+1)/3))
-	barW := (w - (n - 1)) / n
-	return vizLayout{bars: n, barW: barW, gap: 1, extra: w - n*barW - (n - 1)}
+	if w < 5 { // no caben dos barras de dos celdas: una sola, de ancho completo
+		return vizLayout{bars: 1, barW: w}
+	}
+	barW := max(2, (w+1)/(vizBands+1))
+	n := min(vizBands, (w+1)/(barW+1))
+	used := n*barW + n - 1
+	return vizLayout{bars: n, barW: barW, gap: 1, offset: (w - used) / 2}
 }
 
 func (l vizLayout) start(i int) int {
-	x := i * (l.barW + l.gap)
-	if l.bars > 1 {
-		x += i * l.extra / (l.bars - 1)
-	}
-	return x
+	return l.offset + i*(l.barW+l.gap)
 }
 
 func clampInt(v, lo, hi int) int {

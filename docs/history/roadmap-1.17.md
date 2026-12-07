@@ -2,6 +2,65 @@
 
 Índice: [`README.md`](README.md).
 
+## v1.23.16 (2026-12-06) — huecos uniformes en el visualizador
+
+**Estado:** commit y tag anotado locales, autorizados por el dueño; el push
+lo hace él. Binario instalado en su sesión y servicio reiniciado.
+**1.23.15 → 1.23.16, cambio pequeño:** arreglo de presentación del
+visualizador. Conserva captura (96 bandas), configuración, protocolo y
+controles; no toca demonio ni reproducción.
+
+**Problema (dueño, con captura: «algunas tipografías generan espacios en el
+visualizador»).** Las barras de `bars` se veían en grupos de tres o cuatro
+separados por huecos más anchos. `computeVizLayout` usaba 96 barras de dos
+celdas con hueco de una (287 columnas) y repartía el sobrante entre algunos
+huecos (`extra`), que pasaban a medir dos celdas. A pantalla completa en el
+monitor del dueño (1920 px, celdas de 6 px con IosevkaTerm a 9.25 pt) hay
+320 columnas: sobraban 33 y uno de cada tres huecos era doble. La fuente
+importa porque el ancho de celda decide las columnas, y con ellas el
+sobrante: con una fuente más ancha casi no sobraba nada.
+
+**Diagnóstico equivocado primero, corregido midiendo.** La primera versión
+de esta entrega atribuyó los huecos a un glifo `█` más estrecho que la celda
+(las alturas de la captura iban de dos en dos y parecía que cada barra se
+partía) y pintó las celdas llenas por fondo. El dueño volvió con otra captura
+a pantalla completa: los huecos seguían. Medidos píxel a píxel con `grim`,
+el binario 1.23.15 y el arreglado daban EXACTAMENTE lo mismo: barras macizas
+de 12 px y huecos de 6 y 12 px. kitty dibuja los bloques por su cuenta, así
+que el glifo nunca fue el problema. La primera captura de verificación se
+había hecho en una ventana de 156 columnas, donde el sobrante era 1 y no se
+veía nada que corregir: **verificar un arreglo visual en el tamaño donde el
+dueño vio el fallo, no en uno cómodo.**
+
+**Arreglo (elegido por el dueño entre tres: huecos iguales con barras más
+anchas, 96 barras centradas, ancho de barra variable).** Todos los huecos
+miden una celda. `computeVizLayout` elige el ancho de barra MÍNIMO, desde
+dos, con el que no caben más de 96: `barW = max(2, (w+1)/97)`. Hasta 288
+columnas las barras siguen siendo de dos celdas; a 320 son 80 de tres. El
+sobrante es menor que una barra más su hueco y se centra (`offset`). Los
+anchos menores que 5 siguen dando una sola barra a todo lo ancho. `vizLevels`
+ya agrupaba las 96 bandas en cualquier número de barras.
+
+**El pintado por fondo se conserva,** por decisión del dueño: no estorba y
+cubre las terminales que sí dibujan los bloques con la fuente.
+`vizRowByBackground` pinta las celdas `█` como espacios con fondo; la punta
+parcial sigue siendo glifo y, con el perfil Ascii (NO_COLOR), la fila sale
+con `█`.
+
+**Verificación.** `TestVizBarrasUniformes` cambia de contrato. Antes exigía
+llenar hasta los bordes y toleraba huecos dobles. Ahora exige huecos de una
+columna, barras iguales, el sobrante centrado y menor que una barra, como
+mucho 96 barras y nunca más anchas de lo necesario, también en los
+cambios de ancho 287/288/289 y 383/384. `TestVizAgudosVisiblesEnAmbasVistas`
+admite el margen derecho (≤ 2). Contraprueba: con el `layout.go` anterior
+falla por «hay huecos de más de una columna» (`██ ██ ██ ██ ██ ██  ██ …` a 40
+columnas), y pasa al restaurar desde copia. `TestVizCeldasLlenasPorFondo` y
+sus dos contrapruebas siguen cubriendo el fondo. Suite completa, `go vet` y
+build correctos. En vivo, kitty a pantalla completa en la sesión del dueño:
+80 barras de 18 px (tres celdas) y TODOS los huecos interiores de 6 px. Los
+huecos de 30 o 54 px que aparecen en algún cuadro son barras en silencio en
+ese instante.
+
 ## v1.23.15 (2026-11-28) — paleta entendible y brillo opcional de letras
 
 **Estado:** commit y tag anotado locales, autorizados por el dueño; el push y

@@ -237,23 +237,24 @@ tomadas.
 
 ## Estado actual
 
-**v1.23.16 — huecos uniformes en el visualizador; commit y tag locales**
+**v1.23.16 — huecos uniformes en el visualizador; publicada**
 (`internal/version/version.go`). Todos los huecos de `bars` miden una celda.
 Las barras toman el ancho mínimo con el que caben como mucho 96, y el
 sobrante queda centrado; antes se repartía entre huecos y las agrupaba según
 la fuente. Las celdas llenas se pintan por fondo (`█` sin color). El primer
 diagnóstico, un glifo estrecho, fue erróneo y se corrigió midiendo a pantalla
-completa. Instalado y verificado con captura; push pendiente.
+completa. Instalado y verificado con captura; commit y tag en GitHub y
+PKGBUILD en el AUR (`ed3371d`, `makepkg -f` con la suite completa).
 [Cierre y evidencia](docs/history/roadmap-1.17.md#v12316-2026-12-06--huecos-uniformes-en-el-visualizador).
 
-**v1.23.15 — paleta entendible + brillo opcional de letras; commit y tag
-locales** (`internal/version/version.go`). Paleta con una regla por tecla
+**v1.23.15 — paleta entendible + brillo opcional de letras; publicada**
+(`internal/version/version.go`). Paleta con una regla por tecla
 (Enter ejecuta lo listo y completa lo que pide argumentos), recientes,
 búsqueda difusa resaltada, tecla equivalente y acciones no disponibles con su
 motivo; `[lyrics] shimmer` apagado por defecto, comando `shimmer` en Ctrl+P y
 color automático que contrasta con el accent. Corrige el cierre de la TUI por
 `bars_gravity = nan` y la intermitencia de `TestAdvanceObsoletoTrasJump`.
-Push y PKGBUILD (checksums tras el push) pendientes del dueño.
+Commit y tag en GitHub y PKGBUILD en el AUR (`39ad0e7`).
 [Cierre y evidencia](docs/history/roadmap-1.17.md#v12315-2026-11-28--paleta-entendible-y-brillo-opcional-de-letras).
 
 **v1.22.15 — nombres de descarga acotados por bytes; commit y tag locales**

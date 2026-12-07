@@ -4,8 +4,11 @@
 
 ## v1.23.16 (2026-12-06) — huecos uniformes en el visualizador
 
-**Estado:** commit y tag anotado locales, autorizados por el dueño; el push
-lo hace él. Binario instalado en su sesión y servicio reiniciado.
+**Estado:** publicada. Commit `bee1f17` y tag anotado `v1.23.16` empujados
+por el dueño a GitHub; PKGBUILD actualizado en el AUR (`ed3371d`), con
+checksums regenerados contra el tarball del tag y `makepkg -f` correcto de
+punta a punta (`go vet` y suite completa dentro del empaquetado). Binario
+instalado en su sesión y servicio reiniciado.
 **1.23.15 → 1.23.16, cambio pequeño:** arreglo de presentación del
 visualizador. Conserva captura (96 bandas), configuración, protocolo y
 controles; no toca demonio ni reproducción.
@@ -63,10 +66,9 @@ ese instante.
 
 ## v1.23.15 (2026-11-28) — paleta entendible y brillo opcional de letras
 
-**Estado:** commit y tag anotado locales, autorizados por el dueño; el push y
-la publicación del PKGBUILD los hace él (el `pkgver` del PKGBUILD queda subido
-sin commit; los checksums se regeneran tras empujar el tag). El dueño ya
-instaló y usa el binario de este trabajo. **1.22.15 → 1.23.15**, cambio
+**Estado:** publicada. Commit `870f89b` y tag anotado `v1.23.15` en GitHub;
+PKGBUILD actualizado en el AUR (`39ad0e7`), con checksums regenerados tras
+empujar el tag. El dueño ya instaló y usa el binario de este trabajo. **1.22.15 → 1.23.15**, cambio
 grande: cambia
 el recorrido de interacción de la paleta (qué hace Enter, ↑/↓ y Esc) y suma
 una animación configurable. No toca demonio, protocolo ni reproducción.
